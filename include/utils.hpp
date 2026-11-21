@@ -1,6 +1,7 @@
 #ifndef UTILS_HPP
 #define UTILS_HPP
 
+#include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <glm/glm.hpp>
@@ -9,6 +10,14 @@
 #include <opencv2/core/matx.hpp>
 #include <sstream>
 #include <string>
+
+template <typename Clock = std::chrono::steady_clock>
+static double time_interval_ms(
+    const typename Clock::time_point &start_time) {
+  return std::chrono::duration<double, std::milli>(
+             Clock::now() - start_time)
+      .count();
+}
 
 static bool read_file(const std::string &path, std::string &file_content) {
   std::ifstream file(path);

@@ -24,16 +24,27 @@
 #include <string>
 
 #define TRACKER_FEATURES 1000
+#define MEASURE 1
 
 const std::string TARGET_IMAGE_PATH =
     std::string(PROJECT_DIR) + "/assets/images/feature_matching/id_1.png";
 const std::string MODEL_PATH = std::string(PROJECT_DIR) +
                                "/assets/models/pistol/source/"
                                "pistol.obj";
+const std::string CALIBRATION_DIR_PATH =
+    std::string(PROJECT_DIR) + "/assets/images/calibration";
+const std::string MEASUREMENT_DIR_PATH =
+    std::string(PROJECT_DIR) + "/assets/measurements";
 
 enum Mode { FEATURE, POSE };
 
 int main() {
+#if MEASURE
+  if (!write_feature_tracker_globals(MEASUREMENT_DIR_PATH)) {
+    return -1;
+  }
+#endif
+
   // component initialization
   Window window = Window("Calibration", 640, 480);
   if (!window.init()) {
@@ -61,10 +72,8 @@ int main() {
   }
 
   // calibrate camera
-  std::string calibration_dir =
-      std::string(PROJECT_DIR) + "/assets/images/calibration";
   std::vector<cv::Mat> calibration_images;
-  load_directory_images(calibration_dir, calibration_images);
+  load_directory_images(CALIBRATION_DIR_PATH, calibration_images);
   cv::Size pattern_size = cv::Size(10, 7);
   if (!camera->calibrate(calibration_images, pattern_size)) {
     fprintf(stderr, "Failed calibration!\n");
@@ -85,6 +94,18 @@ int main() {
   FeatureTracker akaze_feature_tracker = AKAZEFeatureTracker(target_image);
   akaze_feature_tracker.set_camera_calibration(
       camera->calibration_info.intrinsic, camera->calibration_info.dist_coefs);
+#if MEASURE
+  if (!write_feature_tracker_detectors(
+          MEASUREMENT_DIR_PATH,
+          {&sift_feature_tracker, &orb_feature_tracker, &surf_feature_tracker,
+           &akaze_feature_tracker})) {
+    return -1;
+  }
+  std::ofstream runtime_csv;
+  if (!open_feature_tracker_runtime(runtime_csv, MEASUREMENT_DIR_PATH)) {
+    return -1;
+  }
+#endif
   GLuint background_texture;
   create_default_texture(background_texture);
 
@@ -105,12 +126,14 @@ int main() {
   const glm::vec3 default_model_position = glm::vec3(0.5, 0.5, 0);
   const glm::vec3 default_model_rotation =
       glm::vec3(0, -glm::half_pi<float>(), 0);
+  const glm::vec3 default_model_scale = glm::vec3(0.3, 0.3, 0.3);
   model->transform.set_offset_position(default_model_position);
   model->transform.set_offset_rotation(default_model_rotation);
-  model->transform.set_offset_scale(glm::vec3(0.3, 0.3, 0.3));
+  model->transform.set_offset_scale(default_model_scale);
   // add cube to scene
   renderer.add_model_to_scene(model);
 
+  uint frame = 0;
   double last_frame_t = glfwGetTime();
   while (!window.should_close()) {
     double frame_start = glfwGetTime();
@@ -125,6 +148,10 @@ int main() {
     feature_tracker.set_input_image(webcam.frame);
     feature_tracker.visualy_track(true);
     double tracking_end = glfwGetTime();
+#if MEASURE
+    write_feature_tracker_runtime(runtime_csv, frame, feature_tracker);
+    ++frame;
+#endif
     // get input
     if (input_manager.is_just_pressed(GLFW_KEY_N)) {
       mode = POSE;
@@ -167,24 +194,10 @@ int main() {
       break;
     }
     renderer.set_back_ground_texture(background_texture);
-
-    double render_start = glfwGetTime();
     renderer.render_scene();
-    double render_end = glfwGetTime();
     input_manager.update();
-
-    double swap_start = glfwGetTime();
     window.swap_buffers();
-    double swap_end = glfwGetTime();
     window.poll_events();
-
-    fprintf(stdout,
-            "frame: %.2f ms, capture: %.2f ms, tracking: %.2f ms, "
-            "render: %.2f ms, swap: %.2f ms\n",
-            frame_delta * 1000.0, (capture_end - capture_start) * 1000.0,
-            (tracking_end - tracking_start) * 1000.0,
-            (render_end - render_start) * 1000.0,
-            (swap_end - swap_start) * 1000.0);
   }
 
   window.close();
