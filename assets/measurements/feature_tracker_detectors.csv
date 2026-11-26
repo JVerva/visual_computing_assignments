@@ -1,8 +1,8 @@
 detector_type,contrastThreshold,edgeThreshold,nOctaveLayers,nfeatures,sigma
-SIFT,0.040000,10.000000,3,1000,1.600000
+SIFT,0.040000,10.000000,3,0,1.600000
 
 detector_type,WTA_K,edgeThreshold,fastThreshold,firstLevel,nfeatures,nlevels,patchSize,scaleFactor,scoreType
-ORB,4,31,20,0,1000,8,31,1.200000,0
+ORB,4,31,20,0,500,8,31,1.200000,0
 
 detector_type,extended,hessianThreshold,nOctaveLayers,nOctaves,upright
 SURF,0,400.000000,3,8,0

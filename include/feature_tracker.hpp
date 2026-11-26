@@ -28,13 +28,13 @@
 // match params
 // how many matches we take and evaluate, needs to be 2 for D.Lowie testing
 static const unsigned int K = 2;
-static const unsigned int MIN_MATCHES = 16;
-static const float MATCH_RATIO = 0.7;
+static const unsigned int MIN_MATCHES = 8;
+static const float MATCH_RATIO = 0.8;
 // pose estimation params
 static const unsigned int MIN_INLIERS = 12;
 // homography RANSAC params
-static const unsigned int H_REPROJ_THRESH = 3;
-static const unsigned int H_MAX_ITERATIONS = 2000;
+static const unsigned int H_REPROJ_THRESH = 5;
+static const unsigned int H_MAX_ITERATIONS = 100;
 static const float H_CONFIDENCE = 0.995;
 // pnp RANSAC params
 static const unsigned int PNP_REPROJ_THRESH = 8;
@@ -111,6 +111,7 @@ protected:
   double homography_time_ms = 0;
   double pose_time_ms = 0;
   double homography_reprojection_error = 0;
+  double pose_reprojection_error = 0;
 
   bool find_good_matches() {
     if (input_image.empty() or target_image.empty()) {
@@ -158,6 +159,7 @@ protected:
     homography_time_ms = 0;
     pose_time_ms = 0;
     homography_reprojection_error = 0;
+    pose_reprojection_error = 0;
   }
 
   bool find_homography() {
@@ -234,6 +236,19 @@ protected:
     bool found =
         !rvec.empty() && !tvec.empty() && pose_inliers.size() >= MIN_INLIERS;
     pose_time_ms = time_interval_ms(start);
+    if (found) {
+      std::vector<cv::Point3f> pose_object_points;
+      std::vector<cv::Point2f> pose_observed_points;
+      pose_object_points.reserve(pose_inliers.size());
+      pose_observed_points.reserve(pose_inliers.size());
+      for (int inlier_index : pose_inliers) {
+        pose_object_points.push_back(object_points[inlier_index]);
+        pose_observed_points.push_back(input_inlier_points[inlier_index]);
+      }
+      pose_reprojection_error = compute_pose_reprojection_error(
+          pose_object_points, pose_observed_points, rvec, tvec, intrinsic,
+          distortion_coeffs);
+    }
     return found;
   }
 
@@ -301,6 +316,9 @@ public:
   double get_homography_reprojection_error() const {
     return homography_reprojection_error;
   }
+  double get_pose_reprojection_error() const {
+    return pose_reprojection_error;
+  }
   std::tuple<cv::Mat, cv::Mat> get_estimated_pose() {
     return std::tuple<cv::Mat, cv::Mat>(rvec, tvec);
   }
@@ -345,7 +363,8 @@ inline bool open_feature_tracker_runtime(
          "match_count,good_match_count,matching_time_ms,"
          "homography_inlier_count,has_homography,"
          "homography_reprojection_error,homography_time_ms,"
-         "pose_inlier_count,has_estimated_pose,pose_time_ms,"
+         "pose_inlier_count,has_estimated_pose,pose_reprojection_error,"
+         "pose_time_ms,"
          "tracking_time_ms,"
          "rvec_x,rvec_y,rvec_z,tvec_x,tvec_y,tvec_z\n";
   csv.flush();
@@ -370,8 +389,12 @@ inline void write_feature_tracker_runtime(std::ofstream &csv, uint frame,
       << (tracker.has_homography() ? 1 : 0) << ','
       << tracker.get_homography_reprojection_error() << ','
       << tracker.get_homography_time_ms() << ','
-      << tracker.get_pose_inlier_count() << ',' << (has_pose ? 1 : 0) << ','
-      << tracker.get_pose_time_ms() << ',' << tracker.get_tracking_time_ms();
+      << tracker.get_pose_inlier_count() << ',' << (has_pose ? 1 : 0) << ',';
+  if (has_pose) {
+    csv << tracker.get_pose_reprojection_error();
+  }
+  csv << ',' << tracker.get_pose_time_ms() << ','
+      << tracker.get_tracking_time_ms();
 
   if (has_pose) {
     const auto write_vector = [&csv](const cv::Mat &vector) {
@@ -464,7 +487,10 @@ public:
         {"contrastThreshold", std::to_string(sift->getContrastThreshold())},
         {"edgeThreshold", std::to_string(sift->getEdgeThreshold())},
         {"sigma", std::to_string(sift->getSigma())}};
-    matcher = cv::BFMatcher::create(cv::NORM_L2);
+    const int matcher_norm = cv::NORM_L2;
+    matcher = cv::BFMatcher::create(matcher_norm);
+    detector_info["matcher_type"] = "BFMatcher";
+    detector_info["matcher_norm"] = matcher_norm_name(matcher_norm);
     set_target(target_image, physical_width_m, physical_height_m);
   }
 };
@@ -483,7 +509,10 @@ public:
         {"nOctaveLayers", std::to_string(surf->getNOctaveLayers())},
         {"extended", std::to_string(surf->getExtended())},
         {"upright", std::to_string(surf->getUpright())}};
-    matcher = cv::BFMatcher::create(cv::NORM_L2);
+    const int matcher_norm = cv::NORM_L2;
+    matcher = cv::BFMatcher::create(matcher_norm);
+    detector_info["matcher_type"] = "BFMatcher";
+    detector_info["matcher_norm"] = matcher_norm_name(matcher_norm);
     set_target(target_image, physical_width_m, physical_height_m);
   }
 };
@@ -505,7 +534,10 @@ public:
         {"scoreType", std::to_string(orb->getScoreType())},
         {"patchSize", std::to_string(orb->getPatchSize())},
         {"fastThreshold", std::to_string(orb->getFastThreshold())}};
-    matcher = cv::BFMatcher::create(cv::NORM_HAMMING);
+    const int matcher_norm = cv::NORM_HAMMING;
+    matcher = cv::BFMatcher::create(matcher_norm);
+    detector_info["matcher_type"] = "BFMatcher";
+    detector_info["matcher_norm"] = matcher_norm_name(matcher_norm);
     set_target(target_image, physical_width_m, physical_height_m);
   }
 };
@@ -527,7 +559,10 @@ public:
         {"nOctaves", std::to_string(akaze->getNOctaves())},
         {"nOctaveLayers", std::to_string(akaze->getNOctaveLayers())},
         {"diffusivity", std::to_string(akaze->getDiffusivity())}};
-    matcher = cv::BFMatcher::create(cv::NORM_HAMMING);
+    const int matcher_norm = cv::NORM_HAMMING;
+    matcher = cv::BFMatcher::create(matcher_norm);
+    detector_info["matcher_type"] = "BFMatcher";
+    detector_info["matcher_norm"] = matcher_norm_name(matcher_norm);
     set_target(target_image, physical_width_m, physical_height_m);
   }
 };

@@ -117,6 +117,28 @@ float compute_reprojection_error(
   return mean_error / obj_points.size();
 }
 
+double compute_pose_reprojection_error(
+    const std::vector<cv::Point3f> &object_points,
+    const std::vector<cv::Point2f> &observed_points, const cv::Mat &rvec,
+    const cv::Mat &tvec, const cv::Mat &intrinsic,
+    const std::vector<double> &distortion_coefficients) {
+  if (object_points.empty() ||
+      object_points.size() != observed_points.size() || rvec.empty() ||
+      tvec.empty() || intrinsic.empty()) {
+    return 0.0;
+  }
+
+  std::vector<cv::Point2f> projected_points;
+  cv::projectPoints(object_points, rvec, tvec, intrinsic,
+                    distortion_coefficients, projected_points);
+
+  double total_error = 0.0;
+  for (size_t i = 0; i < projected_points.size(); ++i) {
+    total_error += cv::norm(projected_points[i] - observed_points[i]);
+  }
+  return total_error / static_cast<double>(projected_points.size());
+}
+
 bool calibrate_camera_from_chessboard_images(
     const std::vector<cv::Mat> &images, const cv::Size &pattern_size,
     cv::Mat &cam, std::vector<double> &dist_coefs,
