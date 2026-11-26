@@ -200,16 +200,28 @@ void transform_image(cv::Mat in_frame, cv::Mat &out_frame, Filter filter) {
   }
 }
 
-class WebcamCapturePipeline {
-private:
+class CapturePipeline {
+protected:
   cv::VideoCapture capture;
   Filter filter;
 
 public:
   cv::Mat frame;
+
   bool setup() {
     // open the default webcam (0)
     capture = cv::VideoCapture(0);
+    // Check if the video was opened successfully
+    if (!capture.isOpened()) {
+      fprintf(stderr, "Failed to open video capture\n");
+      return false;
+    }
+    return true;
+  }
+
+  bool setup(const std::string &capture_path) {
+    // open the default webcam (0)
+    capture = cv::VideoCapture(capture_path);
     // Check if the video was opened successfully
     if (!capture.isOpened()) {
       fprintf(stderr, "Failed to open video capture\n");
@@ -226,8 +238,6 @@ public:
     }
     return ret;
   }
-
-  void set_filter(Filter filter_) { filter = filter_; }
 };
 
 #endif

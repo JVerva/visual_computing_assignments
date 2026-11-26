@@ -23,7 +23,6 @@
 #include <opencv2/opencv.hpp>
 #include <string>
 
-#define TRACKER_FEATURES 1000
 #define MEASURE 1
 
 const std::string TARGET_IMAGE_PATH =
@@ -65,7 +64,7 @@ int main() {
     return -1;
   }
 
-  WebcamCapturePipeline webcam = WebcamCapturePipeline();
+  CapturePipeline webcam = CapturePipeline();
   if (!webcam.setup()) {
     fprintf(stderr, "Failed to initialize webcam capture!\n");
     return -1;
@@ -80,12 +79,10 @@ int main() {
   }
 
   cv::Mat target_image = cv::imread(TARGET_IMAGE_PATH);
-  FeatureTracker sift_feature_tracker =
-      SIFTFeatureTracker(TRACKER_FEATURES, target_image);
+  FeatureTracker sift_feature_tracker = SIFTFeatureTracker(target_image);
   sift_feature_tracker.set_camera_calibration(
       camera->calibration_info.intrinsic, camera->calibration_info.dist_coefs);
-  FeatureTracker orb_feature_tracker =
-      ORBFeatureTracker(TRACKER_FEATURES, target_image);
+  FeatureTracker orb_feature_tracker = ORBFeatureTracker(target_image);
   orb_feature_tracker.set_camera_calibration(
       camera->calibration_info.intrinsic, camera->calibration_info.dist_coefs);
   FeatureTracker surf_feature_tracker = SURFFeatureTracker(target_image);

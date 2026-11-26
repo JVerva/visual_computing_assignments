@@ -346,7 +346,8 @@ inline bool open_feature_tracker_runtime(
          "homography_inlier_count,has_homography,"
          "homography_reprojection_error,homography_time_ms,"
          "pose_inlier_count,has_estimated_pose,pose_time_ms,"
-         "tracking_time_ms\n";
+         "tracking_time_ms,"
+         "rvec_x,rvec_y,rvec_z,tvec_x,tvec_y,tvec_z\n";
   csv.flush();
   return csv.good();
 }
@@ -355,6 +356,8 @@ inline void write_feature_tracker_runtime(std::ofstream &csv, uint frame,
                                           const FeatureTracker &tracker) {
   const auto &info = tracker.get_detector_info();
   const auto detector_type = info.find("detector_type");
+  const bool has_pose = tracker.has_estimated_pose();
+  const auto [rvec, tvec] = tracker.get_estimated_pose();
 
   csv << frame << ','
       << (detector_type == info.end() ? "" : detector_type->second) << ','
@@ -367,10 +370,27 @@ inline void write_feature_tracker_runtime(std::ofstream &csv, uint frame,
       << (tracker.has_homography() ? 1 : 0) << ','
       << tracker.get_homography_reprojection_error() << ','
       << tracker.get_homography_time_ms() << ','
-      << tracker.get_pose_inlier_count() << ','
-      << (tracker.has_estimated_pose() ? 1 : 0) << ','
-      << tracker.get_pose_time_ms() << ',' << tracker.get_tracking_time_ms()
-      << '\n';
+      << tracker.get_pose_inlier_count() << ',' << (has_pose ? 1 : 0) << ','
+      << tracker.get_pose_time_ms() << ',' << tracker.get_tracking_time_ms();
+
+  if (has_pose) {
+    const auto write_vector = [&csv](const cv::Mat &vector) {
+      cv::Mat values;
+      vector.reshape(1, 1).convertTo(values, CV_64F);
+      for (int i = 0; i < 3; ++i) {
+        csv << ',';
+        if (i < values.cols) {
+          csv << values.at<double>(0, i);
+        }
+      }
+    };
+    write_vector(rvec);
+    write_vector(tvec);
+  } else {
+    csv << ",,,,,,";
+  }
+
+  csv << '\n';
   csv.flush();
 }
 
@@ -433,7 +453,7 @@ inline bool write_feature_tracker_detectors(
 
 class SIFTFeatureTracker : public FeatureTracker {
 public:
-  SIFTFeatureTracker(uint features, const cv::Mat &target_image,
+  SIFTFeatureTracker(const cv::Mat &target_image, uint features = 0,
                      float physical_width_m = 1, float physical_height_m = 1) {
     detector = cv::SIFT::create(features);
     cv::Ptr<cv::SIFT> sift = detector.dynamicCast<cv::SIFT>();
@@ -470,7 +490,7 @@ public:
 
 class ORBFeatureTracker : public FeatureTracker {
 public:
-  ORBFeatureTracker(uint features, const cv::Mat &target_image,
+  ORBFeatureTracker(const cv::Mat &target_image, uint features = 500,
                     float physical_width_m = 1, float physical_height_m = 1) {
     detector = cv::ORB::create(features, 1.2, 8, 31, 0, 4);
     cv::Ptr<cv::ORB> orb = detector.dynamicCast<cv::ORB>();

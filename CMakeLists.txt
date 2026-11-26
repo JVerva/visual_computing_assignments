@@ -46,6 +46,21 @@ target_link_libraries(feature_tracking PRIVATE
     glad
 )
 
+add_executable(benchmark_detectors src/benchmark_detectors.cpp)
+
+target_compile_definitions(benchmark_detectors PUBLIC PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+
+target_include_directories(benchmark_detectors PRIVATE
+  ${glm_INCLUDE_DIRS}
+  ${OpenCV_INCLUDE_DIRS}
+  ${PROJECT_SOURCE_DIR}/include
+)
+
+target_link_libraries(benchmark_detectors PRIVATE
+    ${OpenCV_LIBS}
+)
+
+
 add_executable(triangle_render src/triangle_render.cpp)
 
 target_compile_definitions(triangle_render PUBLIC PROJECT_DIR="${CMAKE_SOURCE_DIR}")
