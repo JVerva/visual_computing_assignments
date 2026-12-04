@@ -7,9 +7,7 @@
 #include "window.hpp"
 #include <GLFW/glfw3.h>
 #include <cstdio>
-#include <glm/detail/qualifier.hpp>
 #include <glm/ext/quaternion_geometric.hpp>
-#include <glm/ext/scalar_constants.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -123,7 +121,7 @@ int main() {
   const glm::vec3 default_model_position = glm::vec3(0.5, 0.5, 0);
   const glm::vec3 default_model_rotation =
       glm::vec3(0, -glm::half_pi<float>(), 0);
-  const glm::vec3 default_model_scale = glm::vec3(0.3, 0.3, 0.3);
+  const glm::vec3 default_model_scale = glm::vec3(0.2, 0.2, 0.2);
   model->transform.set_offset_position(default_model_position);
   model->transform.set_offset_rotation(default_model_rotation);
   model->transform.set_offset_scale(default_model_scale);

@@ -12,10 +12,8 @@
 #include <glm/ext/matrix_float4x4.hpp>
 #include <opencv2/core.hpp>
 #define GLM_ENABLE_EXPERIMENTAL
-#include <glm/detail/qualifier.hpp>
 #include <glm/ext/quaternion_geometric.hpp>
 #include <glm/ext/vector_float3.hpp>
-#include <glm/gtc/constants.hpp>
 #include <glm/gtx/string_cast.hpp>
 #include <memory>
 #include <opencv2/calib3d.hpp>

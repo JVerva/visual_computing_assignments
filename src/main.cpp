@@ -5,9 +5,7 @@
 #include "window.hpp"
 #include <GLFW/glfw3.h>
 #include <cstdio>
-#include <glm/detail/qualifier.hpp>
 #include <glm/ext/quaternion_geometric.hpp>
-#include <glm/ext/scalar_constants.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/gtc/constants.hpp>
 #include <memory>

@@ -1,0 +1,524 @@
+\documentclass[11pt,a4paper]{article}
+
+% -------------------------------------------------
+% Packages
+% -------------------------------------------------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{hyperref}
+\usepackage[nameinlink,noabbrev]{cleveref}
+
+% Optional: useful for pipeline diagrams
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric}
+\lstdefinestyle{cppstyle}{
+  language=C++,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{blue},
+  commentstyle=\color{gray},
+  stringstyle=\color{red!70!black},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  numbersep=8pt,
+  frame=single,
+  framerule=0.4pt,
+  rulecolor=\color{black!30},
+  breaklines=true,
+  breakatwhitespace=false,
+  tabsize=4,
+  captionpos=b,
+  showstringspaces=false,
+  keepspaces=true,
+  columns=fullflexible,
+  xleftmargin=1.5em,
+  framexleftmargin=1.5em
+}
+
+% -------------------------------------------------
+% Document metadata -- edit these fields
+% -------------------------------------------------
+\title{AR Engine\\[0.4em]\large Implementation and Evaluation Report}
+\author{João Vera - AU804040 \\ Visual Computing}
+\date{4th December}
+
+% -------------------------------------------------
+% Formatting
+% -------------------------------------------------
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+\captionsetup{font=small,labelfont=bf}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!50!black,
+    citecolor=blue!50!black,
+    urlcolor=blue!50!black,
+    pdftitle={[Project Title] - Report},
+    pdfauthor={[Author Name]}
+}
+
+% Code listing style (optional)
+\lstset{
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny,
+    captionpos=b,
+    showstringspaces=false
+}
+
+% -------------------------------------------------
+% Convenience commands
+% -------------------------------------------------
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\systemname}{[System Name]}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+    % Briefly state the application, the implemented system, the evaluation
+    % approach, and the most important result. Write this last.
+    \todo{Write a concise abstract (approximately 100--200 words).}
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =================================================
+\section{Introduction and Goal} \label{sec:intro}
+% =================================================
+
+This project consists of creating an AR application from scratch utilizing OpenCV and OpenGL.
+The main purpose here is to learn through practice the fundamental concepts in both 3D rendering and computer vision, and how they come together to construct augmented reality.
+
+With this in mind, the scope of the final implementation is relatively small: We want to estimate the pose of target image from a camera feed and render a 3D object that is spatially aligned with this target as if it belonged to the physical scene. 
+
+Through this application we will explore how feature detection and matching work, how to create a homography from said matches and finally estimate a pose, as well as the process to render 3D geometry and the steps necessary to load and render a 3D model with some very primitive ligthting.
+
+% =================================================
+\section{System Design}
+% =================================================
+
+\subsection{Architecture Overview} \label{sec:arch_over}
+The whole engine architecture can be broken down and visualized through diagram \ref{fig:ar_arch}. I will go through some of the main components of the system and how they interact with the third-party libraries.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.75\linewidth]{images/ar_arch.png}
+    \caption{Engine Architecture Diagram.}
+    \label{fig:ar_arch}
+\end{figure}
+
+
+One of the first thing we need to do when creating an application is to create a window: GLFW was chosen as the window manager library and a Window class was created as wrapper to interact with it in a cleaner way. An Input Manager was also created to handle input coming from said window.
+
+To render 3D objects to the screen, I created a Renderer with its own components, I will go into more detail about this class in section \ref{sec:rendering}. But it utilizes OpenGL as the graphics API with Glad as a loader, GLM as the mathematics library and a single header object loader library OBJ\_Loader to load OBJ models.
+
+On the computer vision side, OpenCV is the main library used, and a number of components interact with it, Capture Pipeline and Computer Vision wrap some of its funtionality and Feature tracker uses these to compute feature match, find homographies and estimate poses, which will be disscussed in section \ref{sec:comp_vis}.
+
+Along side the components, Utils was created to hold some general functionality, it uses the stb\_image single header library to load image files. 
+
+\subsection{Processing Pipeline}
+
+Throught the development of the project, multiple applications were designed on top of the system shown in section \ref{sec:arch_over} to provide demonstrations at each assignment checkpoint. But the main application that achieves the goal layed out in section \ref{sec:intro} is the "feature\_tracker" application. I will give an overview of the processing pipeline it uses.
+
+% Replace the example diagram below with your own pipeline.
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        node distance=1.5cm and 0.8cm,
+        block/.style={
+            rectangle, rounded corners, draw=black, thick,
+            align=center, minimum width=2.5cm, minimum height=1cm
+        },
+        arrow/.style={-{Stealth[length=2.5mm]}, thick}
+    ]
+        \node[block] (camera) {Camera\\Input};
+        \node[block, right=of camera] (calib) {Camera\\Calibration};
+        \node[block, right=of calib] (detect) {Target Detection\\\& Matching};
+        \node[block, below=of detect] (pose) {Pose\\Estimation};
+        \node[block, left=of pose] (render) {OpenGL\\Rendering};
+        \node[block, left=of render] (output) {AR\\Output};
+
+        \draw[arrow] (camera) -- (calib);
+        \draw[arrow] (calib) -- (detect);
+        \draw[arrow] (detect) -- (pose);
+        \draw[arrow] (pose) -- (render);
+        \draw[arrow] (render) -- (output);
+    \end{tikzpicture}
+    \caption{High-level processing pipeline. Adapt the blocks and connections
+    to match the implemented system.}
+    \label{fig:pipeline}
+\end{figure}
+
+% =================================================
+\section{Computer Vision and Tracking}
+% =================================================
+\label{sec:comp_vis}
+In this section I will go over the main components to the tracking pipeline, all the way from calibration to pose estimation.
+
+\subsection{Camera Calibration}
+The first part of our tracking pipeline is camera calibration. What we compute though it is the intrinsic parameters K of whatever camera we choose to calibrate. In the context of this project, this is very important firstly to correctly establish the relationship between our detected features in 2D image space and their positions in 3D space and secondly to apply these intrinsic parameters to our digital camera, thus mimicking the lens through which our camera sees the world into our final render, enabling our 3D objects to blend in correcly.
+
+First we have to collect some images taken from our computer webcam of a checkerboard pattern taken from various different angles and distances.
+This is necessary since for calibration to be possible, we need to collect multiple mapping of 3D world coordinate points to 2D points on the image plane and a checker board has a lot of high contrast and regular geometry, making corner detection easy and 3D measurements locally known.
+
+In our project we save all of these photos into a directory that we can load and pass along side the chekerboard pattern dimensions into our Camera object upon running a calibration sequence like so:
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Code to run a calibartion sequence},
+                   label={lst:calib}]
+  // calibrate camera
+  std::vector<cv::Mat> calibration_images;
+  load_directory_images(CALIBRATION_DIR_PATH, calibration_images);
+  cv::Size pattern_size = cv::Size(10, 7);
+  if (!camera->calibrate(calibration_images, pattern_size)) {
+    fprintf(stderr, "Failed calibration!\n");
+  }
+);
+\end{lstlisting}
+
+Now to retrieve the intrinsic matrix from these images and pattern size we need to string together some OpenCV functions, in my implementation I have created some methods that combine them into more digestable pieces of code with some debugging functionality in the mix, but we essentially do the following.
+
+For every checkerboard picture we will:
+Convert the images to gray scale and call OpenCV's \texttt{findChessboardCorners} and \texttt{cornerSubPix}:
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Code to retrieve refined corners},
+                   label={lst:ref_chess}]
+bool find_refined_chessboard_corners(
+    const cv::Mat &image, const cv::Size &pattern_size,
+    std::vector<cv::Point2f> &corners,
+    const cv::Size &refinement_win_size = cv::Size(5, 5),
+    const cv::Size &refinement_zero_zone = cv::Size(-1, -1),
+    const cv::TermCriteria &refinement_termination_criteria =
+        cv::TermCriteria(30, 0.001)) {
+  cv::Mat gray;
+  cv::cvtColor(image, gray, cv::COLOR_BGR2GRAY);
+  bool success = cv::findChessboardCorners(gray, pattern_size, corners);
+
+  if (success) {
+    cv::cornerSubPix(gray, corners, refinement_win_size, refinement_zero_zone,
+                     refinement_termination_criteria);
+  }
+\end{lstlisting}
+
+What this will do is identify every corner in the checkerboard image and further refine it, giving us subpixel accuracy on the position os each corner.
+
+The next missing ingridient for the calibration is the object points in 3D space. To get their coordinates we will need to make some assumptions about where our checker board is located, defining an arbitrary plane for it to exist and the origin location of the patter. I assume that my checker board exists in the z = 0 plane, and the 1st corner in my cheker board is located at the origin, with each following corner moving one unit in the x or y axis. Thus, we can get the coordinates for these corners like so:
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Code to retrieve 3D corner points},
+                   label={lst:obj_points}]
+void obj_points_from_pattern(const cv::Size &size,
+                             std::vector<cv::Point3f> &obj_points) {
+  for (int y = 0; y < size.height; y++) {
+    for (int x = 0; x < size.width; x++) {
+      obj_points.push_back(cv::Point3f(float(x), float(y), 0.0));
+    }
+  }
+}
+\end{lstlisting}
+
+With these coordinates retrieved for every image we can call OpenCV's \texttt{calibrateCamera} which will give us our intrinsic matrix, distortion coefficients and the camera transform in each of the images. We store this information in the camera object to be used later during feature detection and to calculate the projection matrix used in the rendering pipeline, this can be done using glm's \texttt{frustum} and will be discussed further in section \ref{sec:mvp}
+
+\subsection{Target Detection and Feature Matching}
+Once the calibration is done we can move on into the actual feature tracking. All of the next steps in this pipeline until pose estimation will be implemented inside the \texttt{FeatureTracker} class. Since we mean to test different feature detectors in section \ref{sec:experiments} this class was created as base class, requiring extensions to it defining the actual feature descriptor and corresponding matcher to use, this is possible since all feature descriptors in OpenCV inherit from the same \texttt{Feature2D} class and expose the same methods for feature detection. All we need to do in our child classes is override the constructor to set the correct descriptor and matcher.\\
+Lets go over the feature detection and matching process.
+
+The first thing we have to do is find and pass to our feature tracker a good query image to be detected later in our webcam stream. Once the feature tracker receives this image, it will compute all of the features in the image and store both the feature points and descriptors using \texttt{detectAndCompute} from Feature2D, like so:
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Code to get query image descriptors},
+                   label={lst:obj_points}]
+  void set_target_image(const cv::Mat &image) {
+    cv::cvtColor(image, target_image, cv::COLOR_BGR2GRAY);
+    detector->detectAndCompute(target_image, cv::noArray(), target_key_points,
+                               target_descriptors);
+    edges = {cv::Point2f(0, 0), cv::Point2f(0, target_image.size().height),
+             cv::Point2f(target_image.size().width, target_image.size().height),
+             cv::Point2f(target_image.size().width, 0)};
+  }
+\end{lstlisting}
+
+The next step is to connect the webcam stream to our feature tracker. Every render step we pass in our webcam frame into the feature tracker, computing it's features the same way. Having both the features from our target and query images, we can then use BFMatcher's \texttt{knnMatch} to find the best matches between the features identified in both images (I used a brute force matcher, but other matchers can be used for this purpose that may result in better performance):
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Code to find good matches.},
+                   label={lst:obj_points}]
+
+    void set_input_image(const cv::Mat &input_image_) {
+        cv::cvtColor(input_image_, input_image, cv::COLOR_BGR2GRAY);
+    }
+
+    bool find_good_matches() {
+    if (input_image.empty() or target_image.empty()) {
+        return false;
+    }
+
+    auto detection_start = std::chrono::steady_clock::now();
+    detector->detectAndCompute(input_image, cv::noArray(), input_key_points,
+                                input_descriptors);
+
+    matcher->knnMatch(target_descriptors, input_descriptors, matches, K);
+    // find good matches via D.Lowie
+    for (auto match : matches) {
+        if (match.size() != K) {
+        fprintf(stderr, "Match has incorrect size: %lu (should be 2)\n",
+                match.size());
+        continue;
+        }
+        if (match[0].distance < MATCH_RATIO * match[1].distance) {
+        good_matches.push_back(match[0]);
+        target_good_points.push_back(target_key_points[match[0].queryIdx].pt);
+        input_good_points.push_back(input_key_points[match[0].trainIdx].pt);
+        }
+    }
+
+    return true;
+    }
+\end{lstlisting}
+
+\texttt{knnMatch} returns for each feature the K(=2) best matches. We then compare the distance between these matches and perform a Lowie's ratio test, discarding any that are closer than our defined ratio. Allowing us to catch and eliminate some ambiguos matches.
+
+\subsection{Robust Homography Estimation}
+The following stage in the feature tracking pipeline is the computation of the homography matrix, which represents the transformation from query image points to target image points. Since our feature detection algorithms detect a lot of features and ultimately a lot of feature matches (that don't necessarily correspond to true matches), we need to perform some kind of outlier detection (and removal) in finding our homography matrix, thus eliminating potentially a lot of noise corresponding to these fake matches that might distort our projections from one image to the other.
+We use RANSAC in this case, and we can do it while finding the matrix by simply specifying it in the parameters of openCV's \texttt{findHomography}:
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Code to find good matches.},
+                   label={lst:obj_points}]
+    bool find_homography() {
+        auto start = std::chrono::steady_clock::now();
+        bool ret = good_matches.size() > MIN_MATCHES;
+        cv::Mat inlier_mask;
+        if (ret) {
+        homography = cv::findHomography(target_good_points, input_good_points,
+                                        cv::RANSAC, H_REPROJ_THRESH, inlier_mask,
+                                        H_MAX_ITERATIONS, H_CONFIDENCE);
+        for (size_t k = 0; k < inlier_mask.rows; ++k) {
+            if (!inlier_mask.at<uchar>(k, 0))
+            continue;
+            input_inlier_points.push_back(input_good_points[k]);
+            target_inlier_points.push_back(target_good_points[k]);
+        }
+        if (target_inlier_points.empty()) {
+            homography.release();
+        }
+        } else {
+        homography.release();
+        }
+
+        return ret;
+    }
+\end{lstlisting}
+
+RANSAC is an iterative algorithmn that will, in this case, take the minimum required matches to compute a homography (4 matches), compute it and check the reprojection error of all matched points from the query image to their corresponding points in the target image. Any point that is within the specified reprojection thereshold will be considered an inlier, and otherwise an outlier. This process will repeat a number of times for different matches, depending on the desired confidence and max iterations passed in. The homography that resulted in the highest inlier count will be the one used. 
+
+This is how robustness is achieved in the homography computation, when  RANSAC is sucessfull, the outputted homography matrix should not be weighted at all by outlier matches.
+
+\subsection{Pose Estimation}
+To be able to estimate the pose of our camere/target we need a mpping between feature points in our image and their corresponding 3D coordinates in space.
+
+Given our homography estimation, we have a collection of inlier points from both query and target images. The target inlier points correspond to the feature points we require in 2D space. We now need to figure out their mappings to 3D coordinates: Similar to what we did during calibration we need to make some assumptions about where the target plane is in 3D space. I assumed it sits at z=0, meaning any UV coordinate from our query image maps to a 3D location (U * PW, V * PH, Z), where PW and PH are the physical width and height of the target, applying these calculation to our query inlier points we obtain the 3D locations required.
+We can then estimate the camera's pose using OpenCV's \texttt{solvePnPRansac}:
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Code to estimate pose.},
+                   label={lst:pose_estim}]
+    bool estimate_pose() {
+        if (input_inlier_points.size() < MIN_INLIERS or
+            target_inlier_points.size() < MIN_INLIERS or
+            distortion_coeffs.empty() or intrinsic.empty()) {
+        return false;
+        }
+        // create object points, assuming z=0 at image plane
+        for (const auto &point : target_inlier_points) {
+        object_points.push_back(cv::Point3f(
+            point.x * target_physical_size.width / target_image.cols,
+            point.y * target_physical_size.height / target_image.rows, 0.0));
+        }
+        cv::solvePnPRansac(object_points, input_inlier_points, intrinsic,
+                        distortion_coeffs, rvec, tvec, false, PNP_MAX_ITERATIONS,
+                        PNP_REPROJ_THRESH, PNP_CONFIDENCE, pose_inliers);
+        bool found =
+            !rvec.empty() && !tvec.empty() && pose_inliers.size() >= MIN_INLIERS;
+        ...
+        return found;
+    }
+\end{lstlisting}
+
+Similarly to our homography estimation, we use RANSAC here while solving the PnP problem from our given object points and image points, resulting in a more robust pose estimation.
+% =================================================
+\section{Rendering and AR Integration}
+% =================================================
+\label{sec:rendering}
+
+In this section I will go over how rendering is done in OpenGL, how I implemented my renderer to match the specifications and also how it is connected and integrated with our computer vision calibration and pose estimation.
+
+\subsection{OpenGL Rendering Pipeline}
+Describe the rendering stages, including geometry submission, shaders,
+buffers, depth testing, and any relevant graphics resources.
+
+\subsection{Camera Background}
+To display the filtered webcam image, we have to create a quad that fills our whole image plane and map a texture with our image onto it.
+What I chose to do is create a vertex shader that takes in UV coordinates and translates them to screen space coordinates ([0,1] -> [-1,1]) with 0 depth. We can then pass in our four UV edge coordinates to the shader. This will result in creating a quad that always fills our entire image plane. In the fragment shader we receive a texture as a sampler2D uniform, which we sample from our fragment coordinates.
+Similarly to what we did in the previous triangle shader program, we compile and link these shaders, and additionally create a texture in openGL. Every frame we bind this texture, load our transformed webcam image onto it, use our newly created shader program, set the sampler2D uniform to this texture index, draw the background quad, and only then do we continue with our triangle render logic. We need to follow this order so that our background quad is not drawn over the triangle or any other geometry we might have.
+
+\subsection{Model, View, and Projection Transformations} \label{sec:mvp}
+Now to draw our triangle we need... A triangle and a camera.
+To define this triangle we create a vector of 3D local points and the model matrix that will transform these points to global space.
+For the camera we need to define a view matrix, which transforms the world objects in our scene according to the location of our camera, we can do this by using glm's lookAt function given a camera position, up direction and look point. To finalize the camera we need a projection matrix like before, which we can get this time given an FOV, aspect ratio and close/far plane depths, using glm's prespective function.
+With all these matrices in place and our triangle points defined, we now need to pass all this information to the GPU and write a shader program that will handle this data correctly.
+The vertex data from our triangle can be passed onto the GPU by creating a Vertex Attribute Object and a Vertex Buffer Object, we then bind this VAO, bind this VBO and load our vertex data into it, finally we tell the VAO how to read the buffer data via glVertexAttribPointer, which also connects these 2 objects.
+The shader program for this simple case is made of a vertex and fragment shaders. the vertex shader simply multiplies the passed vertex coordinates with the MVP matrix (which is received though uniforms), outputing the projected sceen-space 2d coordinate.
+Our fragment shader simply outputs an orange color per fragment.
+These 2 shaders need to be compiled and linked into an OpenGL program. In our render loop we now need to use this program set our model, view and projection matrices to our program uniforms and draw the triangle with glDrawArrays.
+
+\subsection{Transferring the OpenCV Pose to OpenGL}
+\paragraph{Coordinate-System Differences}
+Discuss differences between the coordinate systems used by OpenCV and
+OpenGL, such as axis directions, handedness, camera-forward direction,
+and image origin. Show any conversion transform applied and explain why
+it is necessary.
+
+\paragraph{How it is Transfered}
+Explain how the pose estimate is transferred from the computer vision
+pipeline to the rendering pipeline. State the transform convention
+(e.g.\ object-to-camera or camera-to-object), matrix layout, and units.
+
+\subsection{Model Loading}
+
+\subsection{Lighting}
+
+
+
+% =================================================
+\section{Experimental Evaluation} \label{sec:experiments}
+% =================================================
+
+Evaluate the implemented system through a set of clearly defined
+experiments. Each experiment should be reproducible and should answer a
+specific research question.
+
+\subsection{Evaluation Setup}
+Describe the hardware, software environment, test data, camera settings,
+lighting conditions, and other relevant setup details. State how many
+trials or frames were used.
+
+\subsection{Experiment 1: [Experiment Name]}
+\subsubsection{Research Question}
+What specific question is this experiment intended to answer?
+
+\subsubsection{Experimental Design}
+Describe the test scenario and why it is suitable for answering the
+research question.
+
+\subsubsection{Variables and Measurements}
+Identify the independent variables, dependent variables, and controlled
+variables. Define how each measurement is calculated.
+
+\subsubsection{Procedure}
+Describe the steps followed so that the experiment can be repeated.
+
+\subsubsection{Results}
+Present the observations using suitable figures, tables, or plots.
+
+\begin{table}[H]
+    \centering
+    \caption{Example results table. Replace the placeholder columns and values.}
+    \label{tab:experiment1}
+    \begin{tabular}{lrrr}
+        \toprule
+        \textbf{Condition} & \textbf{Metric 1} & \textbf{Metric 2} & \textbf{Metric 3} \\
+        \midrule
+
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+% Example figure. Put image files in a folder named "figures".
+\begin{figure}[H]
+    \centering
+    % \includegraphics[width=0.8\textwidth]{figures/experiment1-results.png}
+    \fbox{\parbox[c][4cm][c]{0.8\textwidth}{
+        \centering [Insert experiment plot or representative result here]
+    }}
+    \caption{Placeholder for an experimental result.}
+    \label{fig:experiment1}
+\end{figure}
+
+\subsubsection{Interpretation}
+Explain what the results indicate in relation to the research question.
+Discuss trends, unexpected observations, uncertainty, and possible
+confounding factors.
+
+\subsection{Additional Experiments}
+% Duplicate the Experiment 1 subsection for each additional experiment.
+% Possible topics include:
+% - tracking accuracy under different lighting or viewing angles;
+% - robustness to occlusion, motion blur, or partial target visibility;
+% - pose stability over time;
+% - rendering alignment error;
+% - frame rate and end-to-end latency.
+\todo{Add further experiments using the same structure.}
+
+% =================================================
+\section{Discussion}
+% =================================================
+
+Discuss the system as a whole, drawing on the implementation and
+experimental results.
+
+\subsection{What Works Well}
+Identify the parts of the system that perform reliably and explain
+which design choices contribute to this behaviour.
+
+\subsection{Limitations and Failure Cases}
+Describe known limitations and situations in which the system fails or
+produces degraded results. Support the discussion with observations
+where possible.
+
+\subsection{Sources of Error}
+Discuss relevant sources of error, such as calibration inaccuracies,
+feature ambiguity, outlier matches, pose-estimation noise, latency,
+coordinate conversion, or rendering misalignment.
+
+\subsection{Possible Improvements}
+Propose realistic improvements. Explain which limitations each
+improvement would address and, where possible, how its effect could
+be evaluated.
+
+% =================================================
+\section{Conclusion}
+% =================================================
+
+Summarise the implemented system, the extent to which the project goal
+was achieved, and the most important findings from the evaluation.
+Keep the conclusion focused on outcomes rather than introducing new
+technical details.
+
+% -------------------------------------------------
+% References
+% -------------------------------------------------
+% Add references to a .bib file and uncomment the lines below if using BibTeX.
+% \bibliographystyle{IEEEtran}
+% \bibliography{references}
+
+\end{document}
