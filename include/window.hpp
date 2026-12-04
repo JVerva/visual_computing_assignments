@@ -2,7 +2,6 @@
 #define WINDOW_HPP
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string>
 
 #define GLAD_GL_IMPLEMENTATION

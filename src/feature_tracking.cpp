@@ -21,7 +21,6 @@
 #include <opencv2/opencv.hpp>
 #include <string>
 
-#define MEASURE 1
 
 const std::string TARGET_IMAGE_PATH =
     std::string(PROJECT_DIR) + "/assets/images/feature_matching/fid_id_0.png";
@@ -36,12 +35,6 @@ const std::string MEASUREMENT_DIR_PATH =
 enum Mode { FEATURE, POSE };
 
 int main() {
-#if MEASURE
-  if (!write_feature_tracker_globals(MEASUREMENT_DIR_PATH)) {
-    return -1;
-  }
-#endif
-
   // component initialization
   Window window = Window("Calibration", 640, 480);
   if (!window.init()) {
@@ -89,18 +82,7 @@ int main() {
   FeatureTracker akaze_feature_tracker = AKAZEFeatureTracker(target_image);
   akaze_feature_tracker.set_camera_calibration(
       camera->calibration_info.intrinsic, camera->calibration_info.dist_coefs);
-#if MEASURE
-  if (!write_feature_tracker_detectors(
-          MEASUREMENT_DIR_PATH,
-          {&sift_feature_tracker, &orb_feature_tracker, &surf_feature_tracker,
-           &akaze_feature_tracker})) {
-    return -1;
-  }
-  std::ofstream runtime_csv;
-  if (!open_feature_tracker_runtime(runtime_csv, MEASUREMENT_DIR_PATH)) {
-    return -1;
-  }
-#endif
+      
   GLuint background_texture;
   create_default_texture(background_texture);
 
@@ -135,18 +117,11 @@ int main() {
     double frame_delta = frame_start - last_frame_t;
     last_frame_t = frame_start;
 
-    double capture_start = glfwGetTime();
     webcam.update_frame();
-    double capture_end = glfwGetTime();
 
-    double tracking_start = glfwGetTime();
     feature_tracker.set_input_image(webcam.frame);
     feature_tracker.visualy_track(true);
-    double tracking_end = glfwGetTime();
-#if MEASURE
-    write_feature_tracker_runtime(runtime_csv, frame, feature_tracker);
-    ++frame;
-#endif
+
     // get input
     if (input_manager.is_just_pressed(GLFW_KEY_N)) {
       mode = POSE;
