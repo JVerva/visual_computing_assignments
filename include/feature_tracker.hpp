@@ -201,11 +201,6 @@ protected:
   }
 
 public:
-  std::map<std::string, std::string> detector_info;
-
-  const std::map<std::string, std::string> &get_detector_info() const {
-    return detector_info;
-  }
 
   void visualy_track(bool debug = false) {
     clear_feature_data();
@@ -275,8 +270,6 @@ public:
     cv::Ptr<cv::SIFT> sift = detector.dynamicCast<cv::SIFT>();
     const int matcher_norm = cv::NORM_L2;
     matcher = cv::BFMatcher::create(matcher_norm);
-    detector_info["matcher_type"] = "BFMatcher";
-    detector_info["matcher_norm"] = matcher_norm_name(matcher_norm);
     set_target(target_image, physical_width_m, physical_height_m);
   }
 };
@@ -290,8 +283,6 @@ public:
         detector.dynamicCast<cv::xfeatures2d::SURF>();
     const int matcher_norm = cv::NORM_L2;
     matcher = cv::BFMatcher::create(matcher_norm);
-    detector_info["matcher_type"] = "BFMatcher";
-    detector_info["matcher_norm"] = matcher_norm_name(matcher_norm);
     set_target(target_image, physical_width_m, physical_height_m);
   }
 };
@@ -304,8 +295,6 @@ public:
     cv::Ptr<cv::ORB> orb = detector.dynamicCast<cv::ORB>();
     const int matcher_norm = cv::NORM_HAMMING;
     matcher = cv::BFMatcher::create(matcher_norm);
-    detector_info["matcher_type"] = "BFMatcher";
-    detector_info["matcher_norm"] = matcher_norm_name(matcher_norm);
     set_target(target_image, physical_width_m, physical_height_m);
   }
 };
@@ -320,8 +309,6 @@ public:
         detector.dynamicCast<cv::xfeatures2d::AKAZE>();
     const int matcher_norm = cv::NORM_HAMMING;
     matcher = cv::BFMatcher::create(matcher_norm);
-    detector_info["matcher_type"] = "BFMatcher";
-    detector_info["matcher_norm"] = matcher_norm_name(matcher_norm);
     set_target(target_image, physical_width_m, physical_height_m);
   }
 };
