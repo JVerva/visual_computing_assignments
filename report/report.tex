@@ -152,7 +152,7 @@ Throught the development of the project, multiple applications were designed on 
         \node[block] (camera) {Camera\\Input};
         \node[block, right=of camera] (calib) {Camera\\Calibration};
         \node[block, right=of calib] (detect) {Target Detection\\\& Matching};
-        \node[block, below=of detect] (pose) {Pose\\Estimation};
+        \node[block, below=of detect] (pose) { Homograhpy \& Pose\\Estimation};
         \node[block, left=of pose] (render) {OpenGL\\Rendering};
         \node[block, left=of render] (output) {AR\\Output};
 
@@ -162,8 +162,7 @@ Throught the development of the project, multiple applications were designed on 
         \draw[arrow] (pose) -- (render);
         \draw[arrow] (render) -- (output);
     \end{tikzpicture}
-    \caption{High-level processing pipeline. Adapt the blocks and connections
-    to match the implemented system.}
+    \caption{High-level processing pipeline.}
     \label{fig:pipeline}
 \end{figure}
 
@@ -173,7 +172,7 @@ Throught the development of the project, multiple applications were designed on 
 \label{sec:comp_vis}
 In this section I will go over the main components to the tracking pipeline, all the way from calibration to pose estimation.
 
-\subsection{Camera Calibration}
+\subsection{Camera Calibration} \label{sec:calibration}
 The first part of our tracking pipeline is camera calibration. What we compute though it is the intrinsic parameters K of whatever camera we choose to calibrate. In the context of this project, this is very important firstly to correctly establish the relationship between our detected features in 2D image space and their positions in 3D space and secondly to apply these intrinsic parameters to our digital camera, thus mimicking the lens through which our camera sees the world into our final render, enabling our 3D objects to blend in correcly.
 
 First we have to collect some images taken from our computer webcam of a checkerboard pattern taken from various different angles and distances.
@@ -236,7 +235,25 @@ void obj_points_from_pattern(const cv::Size &size,
 }
 \end{lstlisting}
 
-With these coordinates retrieved for every image we can call OpenCV's \texttt{calibrateCamera} which will give us our intrinsic matrix, distortion coefficients and the camera transform in each of the images. We store this information in the camera object to be used later during feature detection and to calculate the projection matrix used in the rendering pipeline, this can be done using glm's \texttt{frustum} and will be discussed further in section \ref{sec:mvp}
+With these coordinates retrieved for every image we can call OpenCV's \texttt{calibrateCamera}, which gives us the intrinsic matrix, distortion coefficients and camera transforms for the calibration images. The camera stores the intrinsic matrix and distortion coefficients. It also uses the calibrated focal lengths and principal point to construct the OpenGL projection matrix with GLM's \texttt{frustum}. If the intrinsic matrix is
+\[
+K =
+\begin{bmatrix}
+f_x & 0 & c_x \\
+0 & f_y & c_y \\
+0 & 0 & 1
+\end{bmatrix},
+\]
+and the image resolution is $W \times H$, the bounds at the near plane $n$ are calculated as:
+\begin{equation}\label{eq:calibrated-frustum}
+\begin{aligned}
+l &= -\frac{c_x n}{f_x}, \qquad
+r &= \frac{(W-c_x)n}{f_x}, \\
+b &= -\frac{(H-c_y)n}{f_y}, \qquad
+t &= \frac{c_y n}{f_y}.
+\end{aligned}
+\end{equation}
+The camera then calls \texttt{glm::frustum} with these bounds and the near and far distances (0.1 and 100 in this project). Using $c_x$ and $c_y$ allows the frustum to account for a principal point that is not exactly at the image centre, while $f_x$ and $f_y$ set its horizontal and vertical scale. The distortion coefficients are passed to OpenCV's pose estimation; they are not part of this OpenGL frustum. The resulting projection matrix is used by the rendering pipeline described in Section~\ref{sec:rendering}.
 
 \subsection{Target Detection and Feature Matching}
 Once the calibration is done we can move on into the actual feature tracking. All of the next steps in this pipeline until pose estimation will be implemented inside the \texttt{FeatureTracker} class. Since we mean to test different feature detectors in section \ref{sec:experiments} this class was created as base class, requiring extensions to it defining the actual feature descriptor and corresponding matcher to use, this is possible since all feature descriptors in OpenCV inherit from the same \texttt{Feature2D} class and expose the same methods for feature detection. All we need to do in our child classes is override the constructor to set the correct descriptor and matcher.\\
@@ -373,40 +390,365 @@ Similarly to our homography estimation, we use RANSAC here while solving the PnP
 In this section I will go over how rendering is done in OpenGL, how I implemented my renderer to match the specifications and also how it is connected and integrated with our computer vision calibration and pose estimation.
 
 \subsection{OpenGL Rendering Pipeline}
-Describe the rendering stages, including geometry submission, shaders,
-buffers, depth testing, and any relevant graphics resources.
+To render 3D geometry in my engine, I create a Renderer class that is responsible for the whole pipeline.
+The renderer needs a camera reference in order to work given the fact that we need its view and projection matrices.
+We can additionally provide a directional light structure to provide some bascic lighting (disscussed in section \ref{sec:light}), add models to our scene and lastly set a backgroud texture in order to render a full background in our scene (section \ref{sec:back}).
 
-\subsection{Camera Background}
-To display the filtered webcam image, we have to create a quad that fills our whole image plane and map a texture with our image onto it.
-What I chose to do is create a vertex shader that takes in UV coordinates and translates them to screen space coordinates ([0,1] -> [-1,1]) with 0 depth. We can then pass in our four UV edge coordinates to the shader. This will result in creating a quad that always fills our entire image plane. In the fragment shader we receive a texture as a sampler2D uniform, which we sample from our fragment coordinates.
-Similarly to what we did in the previous triangle shader program, we compile and link these shaders, and additionally create a texture in openGL. Every frame we bind this texture, load our transformed webcam image onto it, use our newly created shader program, set the sampler2D uniform to this texture index, draw the background quad, and only then do we continue with our triangle render logic. We need to follow this order so that our background quad is not drawn over the triangle or any other geometry we might have.
+We can now take a look at our render loop:
+\begin{lstlisting}[style=cppstyle,
+                   caption={Render loop.}]
+    void render_scene() {
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-\subsection{Model, View, and Projection Transformations} \label{sec:mvp}
-Now to draw our triangle we need... A triangle and a camera.
-To define this triangle we create a vector of 3D local points and the model matrix that will transform these points to global space.
-For the camera we need to define a view matrix, which transforms the world objects in our scene according to the location of our camera, we can do this by using glm's lookAt function given a camera position, up direction and look point. To finalize the camera we need a projection matrix like before, which we can get this time given an FOV, aspect ratio and close/far plane depths, using glm's prespective function.
-With all these matrices in place and our triangle points defined, we now need to pass all this information to the GPU and write a shader program that will handle this data correctly.
-The vertex data from our triangle can be passed onto the GPU by creating a Vertex Attribute Object and a Vertex Buffer Object, we then bind this VAO, bind this VBO and load our vertex data into it, finally we tell the VAO how to read the buffer data via glVertexAttribPointer, which also connects these 2 objects.
-The shader program for this simple case is made of a vertex and fragment shaders. the vertex shader simply multiplies the passed vertex coordinates with the MVP matrix (which is received though uniforms), outputing the projected sceen-space 2d coordinate.
-Our fragment shader simply outputs an orange color per fragment.
-These 2 shaders need to be compiled and linked into an OpenGL program. In our render loop we now need to use this program set our model, view and projection matrices to our program uniforms and draw the triangle with glDrawArrays.
+        if (!shader.is_built || !background_shader.is_built) {
+            fprintf(
+                stderr,
+                "Shader programs not built properly, please setup the rederer!\n");
+            return;
+        }
+        if (is_rendering_background) {
+            render_background();
+        }
+        render_models();
+    }
+};
+
+\end{lstlisting}
+
+From a fairly high level prespective all we do here is first check if our shaders programs have been built, render our background, and then render our models.
+
+To disscuss in further detail how the rendering is actually done, I will go over the model class and its draw call.
+
+\subsubsection{Rendering a Model}
+
+A model in this project is essentially the combination of a collection of meshes and a transform. The meshes themselves are a combination of vertex data and a material and they correspond to the most basic drawable component in the engine.
+
+\paragraph{Vertex Objects}
+Each mesh stores a list of vertices and indices, together with a material. A vertex contains its position, normal and UV texture coordinates. During setup, these are copied to a vertex buffer object, while the indices are stored in an element buffer object. A vertex array object records how OpenGL should interpret the vertex data: locations 0, 1 and 2 correspond to position, normal and UV coordinates respectively. The index buffer lets us describe the mesh as triangles without repeating vertex data.
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Vertex attributes and mesh buffers.},
+                   label={lst:mesh-buffers}]
+struct Vertex {
+    glm::vec3 position;
+    glm::vec3 normal;
+    glm::vec2 uv;
+};
+
+class Mesh{
+    ...
+    void setup() {
+        // gen bind and fill vertex array, vertex buffer object and elemenr buffer
+        // object
+        glGenVertexArrays(1, &vao);
+        glBindVertexArray(vao);
+
+        glGenBuffers(1, &vbo);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Vertex),
+                    &vertices[0], GL_STATIC_DRAW);
+
+        glGenBuffers(1, &ebo);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint),
+                    &indices[0], GL_STATIC_DRAW);
+
+        // specify how to read vertex buffer object in vertex array
+        // vertex positions
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)0);
+        // normals
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                            (void *)offsetof(Vertex, normal));
+        // uvs
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                            (void *)offsetof(Vertex, uv));
+        glBindVertexArray(0);
+    }
+}
+\end{lstlisting}
+
+\paragraph{Vertex Shader and MVP}
+When a mesh is drawn, the model transform is sent to the shader along with the camera's view and projection matrices. The vertex shader multiplies these matrices in the order projection, view and model to convert each vertex from model space into clip space. The model transform combines the model's position, rotation and scale with its additional offset transform, which lets me adjust the loaded model's alignment independently. The shader also transforms the vertex position and normal for use in the lighting calculations.
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Transforming vertices in the vertex shader.},
+                   label={lst:model-vertex-shader}]
+#version 330 core
+layout (location=0) in vec3 position;
+layout (location=1) in vec3 normal;
+layout (location=2) in vec2 uv;
+
+uniform mat4 projection;
+uniform mat4 view;
+uniform mat4 model;
+
+out vec3 f_position;
+out vec3 f_normal;
+out vec2 f_uv;
+
+void main(){
+    gl_Position = projection * view * model * vec4(position, 1.0);
+    f_position = vec3(model * vec4(position, 1.0));
+    f_normal = mat3(transpose(inverse(model))) * normal;
+    f_uv = uv;
+}
+
+\end{lstlisting}
+
+\paragraph{Lighting and Textures} \label{sec:light}
+The renderer supports directional lighting only; it does not implement point lights or spotlights. A directional light is described by a direction and ambient, diffuse and specular components, so its direction is treated as constant rather than using a position or distance attenuation. Each mesh material provides diffuse and specular textures, as well as a shininess value. When a model is loaded, these values are read from its material file where available; otherwise a default material is used. At draw time the diffuse and specular textures are bound to separate texture units and their sampler uniforms are set, while the renderer sends the light properties to the shader. Finally we bind the meshes vertex array object before executing the OpenGL draw call.
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Directional light and material texture bindings.},
+                   label={lst:directional-light}]
+struct DirectionalLight {
+    glm::vec3 direction;
+    glm::vec3 ambient;
+    glm::vec3 diffuse;
+    glm::vec3 specular;
+};
+
+  void draw(Shader &shader) {
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, material.diffuse_texture);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, material.specular_texture);
+
+    shader.set_int("material.diffuse", 1);
+    shader.set_int("material.specular", 2);
+    shader.set_float("material.shininess", material.shininess);
+
+    glBindVertexArray(vao);
+    glDrawElements(GL_TRIANGLES, indices.size(), GL_UNSIGNED_INT, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(0);
+  }
+\end{lstlisting}
+
+\paragraph{Fragment Shader}
+The fragment shader combines the material textures with the light to calculate the final colour for each fragment. It adds an ambient contribution, calculates diffuse illumination from the angle between the surface normal and light direction, and adds a specular highlight based on the reflected light and the view direction. The material's shininess controls how concentrated that highlight is. The resulting ambient, diffuse and specular terms are added together and written as the fragment colour.
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Ambient, diffuse, and specular lighting.},
+                   label={lst:fragment-lighting}]
+#version 330 core
+struct DirectionalLight{
+  vec3 direction;
+
+  vec3 ambient;
+  vec3 diffuse;
+  vec3 specular;
+};
+
+struct Material{
+  sampler2D diffuse;
+  sampler2D specular;
+  float shininess;
+};
+
+in vec3 f_position;
+in vec3 f_normal;
+in vec2 f_uv;
+
+out vec4 f_color;
+
+uniform DirectionalLight light;
+uniform Material material;
+uniform vec3 view_position;
+
+void main()
+{
+    vec3 n_f_normal = normalize(f_normal);
+    vec3 ambient = light.ambient * vec3(texture(material.diffuse, f_uv));
+    
+    float diff = max(dot(-light.direction, n_f_normal), 0.0);
+    vec3 diffuse = light.diffuse * diff * vec3(texture(material.diffuse, f_uv));
+    
+    vec3 view_direction = normalize(view_position - f_position);
+    vec3 reflect_direction = reflect(light.direction, n_f_normal);
+    float spec = pow(max(dot(view_direction, reflect_direction), 0.0), material.shininess);
+    vec3 specular = light.specular * spec * vec3(texture(material.specular, f_uv));
+
+    f_color = vec4(ambient + diffuse + specular, 1.0);
+}
+\end{lstlisting}
+
+\subsection{Camera Background} \label{sec:back}
+The background has some requirements that make it very different than any other model or geometry we might want to render in our scene. It always needs to occupy the whole image plane and apper behind every other object. I also wanted to simply set my background texture in the renderer and not worry about it.
+
+I created a Background class that contains a texture identifier. This class uses its own vertex and fragment shaders:
+The vertex shader takes in the 4 corner UV coordinates and translates them to screen space coordinates ([0,1] -> [-1,1]) with 0 depth. This will result in creating a quad that always fills our entire image plane. In the fragment shader we receive a texture as a sampler2D uniform, which we sample from our fragment coordinates:
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Vertex shader.}]
+    #version 330 core
+    layout (location=0) in vec2 a_uv;
+
+    out vec2 uv;
+
+    void main(){
+        uv = a_uv;
+        gl_Position = vec4(a_uv * 2.0 - 1.0, 0.0, 1.0);
+    }
+
+
+\end{lstlisting}
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Fragment shader.}]
+    #version 330 core
+    out vec4 f_color;
+
+    in vec2 uv;
+    uniform sampler2D background;
+
+    void main()
+    {
+        f_color = texture(background, uv);
+    }
+
+\end{lstlisting}
+
+Now we can set the modify the and set the background texture every frame in our renderer (In our application we get the webcame frame and write that image to the background texture). Inside the render loop we make sure render our background first and deactivate the \texttt{GL\_DEPTH} flag in OpenGL while doing so, to ensure the backgroud appears before any model:
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Rendering Background.}]
+    void set_back_ground_texture(GLuint id) {
+        background.texture = id;
+        is_rendering_background = true;
+    }
+
+    void render_background() {
+        glDisable(GL_DEPTH_TEST);
+        background_shader.use();
+        background.draw(background_shader);
+        glEnable(GL_DEPTH_TEST);
+    }
+
+\end{lstlisting}
+
+When drawing, the backgroud will bind its VAO with the 4 UV corner coordinates and texture before calling draw \texttt{glDrawElements} 
 
 \subsection{Transferring the OpenCV Pose to OpenGL}
 \paragraph{Coordinate-System Differences}
-Discuss differences between the coordinate systems used by OpenCV and
-OpenGL, such as axis directions, handedness, camera-forward direction,
-and image origin. Show any conversion transform applied and explain why
-it is necessary.
+The pose estimated in Section~\ref{sec:comp_vis} is expressed using OpenCV's camera coordinates: positive $x$ points right, positive $y$ points down and positive $z$ points forward from the camera. OpenGL view space instead has positive $y$ pointing up and the camera looks along negative $z$:
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.75\linewidth]{images/cv_vs_gl.png}
+    \caption{Engine Architecture Diagram.}
+    \label{fig:ar_arch}
+\end{figure}
+
+The helper below converts the OpenCV rotation and translation into the view-matrix convention used by the renderer. It negates the $y$ and $z$ components. GLM's matrix constructor takes its values in column-major order.
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Converting an OpenCV pose to an OpenGL view matrix.},
+                   label={lst:pose-coordinate-conversion}]
+static glm::mat4 cvt_glm_view(cv::Mat rvec, cv::Mat tvec) {
+    cv::Mat R;
+    cv::Rodrigues(rvec, R);
+    return glm::mat4(
+        R.at<double>(0, 0), -R.at<double>(1, 0), -R.at<double>(2, 0), 0,
+        R.at<double>(0, 1), -R.at<double>(1, 1), -R.at<double>(2, 1), 0,
+        R.at<double>(0, 2), -R.at<double>(1, 2), -R.at<double>(2, 2), 0,
+        tvec.at<double>(0), -tvec.at<double>(1), -tvec.at<double>(2), 1);
+}
+\end{lstlisting}
+
+The image origin is also at the upper-left in OpenCV, whereas OpenGL's normalized device coordinates are centered and use an upward $y$ direction. The camera projection uses the calibrated focal lengths and principal point to construct its frustum, as described in Section~\ref{sec:calibration} and Equation~\ref{eq:calibrated-frustum}; the webcam background is flipped separately when uploaded for display, as described in Section~\ref{sec:back}.
 
 \paragraph{How it is Transfered}
-Explain how the pose estimate is transferred from the computer vision
-pipeline to the rendering pipeline. State the transform convention
-(e.g.\ object-to-camera or camera-to-object), matrix layout, and units.
+As described in Section~\ref{sec:comp_vis}, \texttt{solvePnPRansac} estimates a rotation vector and translation vector from the target's 3D points and their matched camera-image points. The resulting pose maps points from target coordinates into OpenCV camera coordinates. The target points are assigned coordinates on the $z=0$ plane, with their $x$ and $y$ values scaled by the target's physical width and height.
 
-\subsection{Model Loading}
+In pose mode, the application retrieves these vectors, converts them to the OpenGL view matrix, and passes that matrix to the camera. \texttt{set\_transform\_from\_view} stores its inverse as the camera transform; the camera then supplies the view matrix to the renderer. The projection matrix is built from the calibration parameters described in Section~\ref{sec:calibration}; the renderer combines it with the view and model matrices as described in Section~\ref{sec:rendering}.
 
-\subsection{Lighting}
+\begin{lstlisting}[style=cppstyle,
+                   caption={Passing the estimated pose to the camera.},
+                   label={lst:pose-transfer}]
+auto pose = feature_tracker.get_estimated_pose();
+auto rvec = get<0>(pose);
+auto tvec = get<1>(pose);
+if (rvec.empty() or tvec.empty()) {
+    break;
+}
 
+glm::mat4 view = cvt_glm_view(rvec, tvec);
+camera->set_transform_from_view(view);
+\end{lstlisting}
+
+\subsection{Model Loading} \label{sec:loading}
+The \texttt{Model} class loads an OBJ file with the \texttt{OBJ\_Loader} library. The loader returns the model as a collection of meshes. For each mesh, the implementation copies the vertex positions, normals and UV coordinates into the engine's \texttt{Vertex} format and copies its indices. It also reads the diffuse and specular texture maps and shininess value from the material data when available; the material and texture handling is described in Section~\ref{sec:light}. Each resulting mesh is added to the model, and \texttt{add\_mesh} calls its setup method to create the OpenGL buffers described in Section~\ref{sec:rendering}.
+
+\begin{lstlisting}[style=cppstyle,
+                   caption={Converting a loaded OBJ mesh into an engine mesh.},
+                   label={lst:obj-mesh-conversion}]
+bool load_model(const std::string &model_path,
+                  TextureManager &texture_manager) {
+    std::filesystem::path obj_path(model_path);
+    std::filesystem::path model_dir_path = obj_path.parent_path().parent_path();
+
+    objl::Loader loader;
+    bool res = loader.LoadFile(obj_path.string());
+    if (!res) {
+      fprintf(stderr, "Failed to load model from file %s\n", obj_path.c_str());
+      return false;
+    }
+    for (const auto &l_mesh : loader.LoadedMeshes) {
+      std::vector<Vertex> vertices;
+      std::vector<GLuint> indices;
+      Material material;
+      for (const auto &l_vertix : l_mesh.Vertices) {
+        Vertex vertex = Vertex();
+        vertex.position = glm::vec3(l_vertix.Position.X, l_vertix.Position.Y,
+                                    l_vertix.Position.Z);
+        vertex.normal =
+            glm::vec3(l_vertix.Normal.X, l_vertix.Normal.Y, l_vertix.Normal.Z);
+        vertex.uv = glm::vec2(l_vertix.TextureCoordinate.X,
+                              l_vertix.TextureCoordinate.Y);
+        vertices.push_back(vertex);
+      }
+
+      for (const auto &l_indices : l_mesh.Indices) {
+        indices.push_back(l_indices);
+      }
+
+      if (!l_mesh.MeshMaterial.map_Kd.empty() ||
+          !l_mesh.MeshMaterial.map_Ks.empty()) {
+        std::filesystem::path diffuse_path(l_mesh.MeshMaterial.map_Kd);
+        diffuse_path = model_dir_path / diffuse_path;
+        if (std::filesystem::is_regular_file(diffuse_path)) {
+          texture_manager.load_texture_from_file(diffuse_path.string(),
+                                                 material.diffuse_texture);
+        } else {
+          fprintf(stderr, "Diffuse texture not found at %s\n",
+                  diffuse_path.c_str());
+        }
+        std::filesystem::path specular_path(l_mesh.MeshMaterial.map_Ks);
+        specular_path = model_dir_path / specular_path;
+        if (std::filesystem::is_regular_file(specular_path)) {
+          texture_manager.load_texture_from_file(specular_path.string(),
+                                                 material.specular_texture);
+        } else {
+          fprintf(stderr, "Specular texture not found at %s\n",
+                  specular_path.c_str());
+        }
+        material.shininess = l_mesh.MeshMaterial.Ns;
+      } else {
+        material = Material::get_default_material(texture_manager);
+      }
+
+      Mesh mesh(vertices, indices, material);
+      add_mesh(mesh);
+    }
+    return true;
+  }
+\end{lstlisting}
+
+In the application, the pistol OBJ file is loaded by constructing a \texttt{Model} with its path and the \texttt{TextureManager}. The model keeps its own transform, which is adjusted to position, rotate and scale the asset before it is added to the renderer. These offsets align the imported model with the center of the tracked target; the transform is applied when the model is drawn.
 
 
 % =================================================

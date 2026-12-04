@@ -2,3 +2,22 @@ build/
 .vscode/
 compile_commands.json
 .cache/
+
+# LaTeX build artifacts; keep .tex sources and PDFs tracked.
+/report/**/*.aux
+/report/**/*.bbl
+/report/**/*.bcf
+/report/**/*.blg
+/report/**/*.fdb_latexmk
+/report/**/*.fls
+/report/**/*.lof
+/report/**/*.log
+/report/**/*.lot
+/report/**/*.nav
+/report/**/*.out
+/report/**/*.run.xml
+/report/**/*.snm
+/report/**/*.synctex.gz
+/report/**/*.toc
+/report/**/*.vrb
+/report/**/*.xdv
