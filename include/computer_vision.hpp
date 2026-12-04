@@ -16,8 +16,8 @@ namespace fs = std::filesystem;
 
 enum Filter { NONE, GRAYSCALE, GAUSSIAN_BLUR, SOBEL, SHARPEN };
 
-inline bool load_directory_images(const std::string &path,
-                                  std::vector<cv::Mat> &images) {
+bool load_directory_images(const std::string &path,
+                           std::vector<cv::Mat> &images) {
   if (!fs::exists(path) || !fs::is_directory(path)) {
     fprintf(stderr, "Path does not exist or is not a directory: %s\n",
             path.c_str());
@@ -51,7 +51,7 @@ inline bool load_directory_images(const std::string &path,
   return success;
 }
 
-inline bool find_refined_chessboard_corners(
+bool find_refined_chessboard_corners(
     const cv::Mat &image, const cv::Size &pattern_size,
     std::vector<cv::Point2f> &corners,
     const cv::Size &refinement_win_size = cv::Size(5, 5),
@@ -70,8 +70,8 @@ inline bool find_refined_chessboard_corners(
   return success;
 }
 
-inline void obj_points_from_pattern(const cv::Size &size,
-                                    std::vector<cv::Point3f> &obj_points) {
+void obj_points_from_pattern(const cv::Size &size,
+                             std::vector<cv::Point3f> &obj_points) {
   for (int y = 0; y < size.height; y++) {
     for (int x = 0; x < size.width; x++) {
       obj_points.push_back(cv::Point3f(float(x), float(y), 0.0));
@@ -79,7 +79,27 @@ inline void obj_points_from_pattern(const cv::Size &size,
   }
 }
 
-static float compute_reprojection_error(
+double compute_homography_reprojection_error(
+    const std::vector<cv::Point2f> &source_points,
+    const std::vector<cv::Point2f> &observed_points,
+    const cv::Mat &homography) {
+  if (source_points.empty() || homography.empty() ||
+      source_points.size() != observed_points.size()) {
+    return 0.0;
+  }
+
+  std::vector<cv::Point2f> reprojected_points;
+  cv::perspectiveTransform(source_points, reprojected_points, homography);
+
+  double total_error = 0.0;
+  for (size_t i = 0; i < reprojected_points.size(); ++i) {
+    total_error += cv::norm(reprojected_points[i] - observed_points[i]);
+  }
+
+  return total_error / static_cast<double>(reprojected_points.size());
+}
+
+float compute_reprojection_error(
     const std::vector<std::vector<cv::Point3f>> &obj_points,
     const std::vector<std::vector<cv::Point2f>> &img_points,
     const std::vector<cv::Mat> &rvecs, const std::vector<cv::Mat> &tvecs,
@@ -97,7 +117,29 @@ static float compute_reprojection_error(
   return mean_error / obj_points.size();
 }
 
-inline bool calibrate_camera_from_chessboard_images(
+double compute_pose_reprojection_error(
+    const std::vector<cv::Point3f> &object_points,
+    const std::vector<cv::Point2f> &observed_points, const cv::Mat &rvec,
+    const cv::Mat &tvec, const cv::Mat &intrinsic,
+    const std::vector<double> &distortion_coefficients) {
+  if (object_points.empty() ||
+      object_points.size() != observed_points.size() || rvec.empty() ||
+      tvec.empty() || intrinsic.empty()) {
+    return 0.0;
+  }
+
+  std::vector<cv::Point2f> projected_points;
+  cv::projectPoints(object_points, rvec, tvec, intrinsic,
+                    distortion_coefficients, projected_points);
+
+  double total_error = 0.0;
+  for (size_t i = 0; i < projected_points.size(); ++i) {
+    total_error += cv::norm(projected_points[i] - observed_points[i]);
+  }
+  return total_error / static_cast<double>(projected_points.size());
+}
+
+bool calibrate_camera_from_chessboard_images(
     const std::vector<cv::Mat> &images, const cv::Size &pattern_size,
     cv::Mat &cam, std::vector<double> &dist_coefs,
     std::vector<cv::Mat> &rotation_vecs, std::vector<cv::Mat> &trans_vecs,
@@ -149,8 +191,7 @@ inline bool calibrate_camera_from_chessboard_images(
   return true;
 }
 
-static void transform_image(cv::Mat in_frame, cv::Mat &out_frame,
-                            Filter filter) {
+void transform_image(cv::Mat in_frame, cv::Mat &out_frame, Filter filter) {
   // transfrom og frame
   cv::Mat s_x;
   cv::Mat s_y;
@@ -181,16 +222,28 @@ static void transform_image(cv::Mat in_frame, cv::Mat &out_frame,
   }
 }
 
-class WebcamCapturePipeline {
-private:
+class CapturePipeline {
+protected:
   cv::VideoCapture capture;
   Filter filter;
 
 public:
   cv::Mat frame;
+
   bool setup() {
     // open the default webcam (0)
     capture = cv::VideoCapture(0);
+    // Check if the video was opened successfully
+    if (!capture.isOpened()) {
+      fprintf(stderr, "Failed to open video capture\n");
+      return false;
+    }
+    return true;
+  }
+
+  bool setup(const std::string &capture_path) {
+    // open the default webcam (0)
+    capture = cv::VideoCapture(capture_path);
     // Check if the video was opened successfully
     if (!capture.isOpened()) {
       fprintf(stderr, "Failed to open video capture\n");
@@ -207,8 +260,6 @@ public:
     }
     return ret;
   }
-
-  void set_filter(Filter filter_) { filter = filter_; }
 };
 
 #endif

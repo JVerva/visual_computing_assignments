@@ -9,7 +9,6 @@
 #include <opencv2/opencv.hpp>
 #include <sstream>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string>
 #include <vector>
 

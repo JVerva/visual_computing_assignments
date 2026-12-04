@@ -1,14 +1,18 @@
 #ifndef RENDERER_HPP
 #define RENDERER_HPP
 
+#include "OBJ_Loader.h"
 #include "camera.hpp"
 #include "geometry.hpp"
 #include "shader.hpp"
+#include "texture_manager.hpp"
 #include "themes.hpp"
 #include <cstddef>
 #include <cstdio>
+#include <filesystem>
 #include <glad/glad.h>
 #include <glm/detail/qualifier.hpp>
+#include <glm/exponential.hpp>
 #include <glm/ext/matrix_float4x4.hpp>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
@@ -24,6 +28,20 @@ struct Material {
   GLuint diffuse_texture;
   GLuint specular_texture;
   float shininess;
+
+public:
+  static Material get_default_material(TextureManager texture_manager) {
+    GLuint diffuse;
+    texture_manager.load_texture_from_color(gruvbox::orange, diffuse);
+    GLuint specular;
+    texture_manager.load_texture_from_color(gruvbox::fg, specular);
+    // material
+    Material material;
+    material.diffuse_texture = diffuse;
+    material.specular_texture = specular;
+    material.shininess = 32;
+    return material;
+  }
 };
 
 struct DirectionalLight {
@@ -145,23 +163,24 @@ private:
   GLuint vao, vbo, ebo;
 };
 
-class Model {
+class Transform {
 private:
-  std::vector<Mesh> meshes;
   glm::vec3 position{0.0f};
   glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
   glm::vec3 scale_factor{1.0f};
+  glm::vec3 offset_position{0.0f};
+  glm::quat offset_rotation{1.0f, 0.0f, 0.0f, 0.0f};
+  glm::vec3 offset_scale{1.0f};
 
 public:
-  void add_mesh(Mesh mesh) {
-    mesh.setup();
-    meshes.push_back(mesh);
-  }
-
-  // Build the transformation matrix: T * R * S
   glm::mat4 get_transform() const {
-    return glm::translate(glm::mat4(1.0f), position) *
-           glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), scale_factor);
+    glm::mat4 offset = glm::translate(glm::mat4(1.0f), offset_position) *
+                       glm::mat4_cast(offset_rotation) *
+                       glm::scale(glm::mat4(1.0f), offset_scale);
+    glm::mat4 current = glm::translate(glm::mat4(1.0f), position) *
+                        glm::mat4_cast(rotation) *
+                        glm::scale(glm::mat4(1.0f), scale_factor);
+    return current * offset;
   }
 
   const glm::vec3 &get_position() const { return position; }
@@ -169,6 +188,29 @@ public:
   const glm::vec3 &get_scale() const { return scale_factor; }
 
   const glm::quat &get_rotation() const { return rotation; }
+
+  const glm::vec3 &get_offset_position() const { return offset_position; }
+
+  const glm::quat &get_offset_rotation() const { return offset_rotation; }
+
+  const glm::vec3 &get_offset_scale() const { return offset_scale; }
+
+  void set_offset_position(const glm::vec3 &new_offset_position) {
+    offset_position = new_offset_position;
+  }
+
+  void set_offset_rotation(const glm::vec3 &rotation_vector) {
+    float angle = glm::length(rotation_vector);
+    if (angle == 0.0f) {
+      offset_rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+      return;
+    }
+    offset_rotation = glm::angleAxis(angle, rotation_vector / angle);
+  }
+
+  void set_offset_scale(const glm::vec3 &new_offset_scale) {
+    offset_scale = new_offset_scale;
+  }
 
   void move(const glm::vec3 &translation) {
     position += rotation * translation;
@@ -178,13 +220,7 @@ public:
 
   void set_position(const glm::vec3 &new_position) { position = new_position; }
 
-  void set_transform(const glm::mat4 &transform) {
-    position = glm::vec3(transform[3]);
-    rotation = glm::quat_cast(transform);
-    scale_factor = glm::vec3(1.0f);
-  }
-
-  // Input: axis-angle vector, angle in radians
+  // input: axis-angle vector, angle in radians
   void rotate(const glm::vec3 &rotation_vector) {
     float angle = glm::length(rotation_vector);
     if (angle == 0.0f)
@@ -221,9 +257,87 @@ public:
   void scale(const glm::vec3 &factors) { scale_factor *= factors; }
 
   void set_scale(const glm::vec3 &new_scale) { scale_factor = new_scale; }
+};
+
+class Model {
+private:
+  std::vector<Mesh> meshes;
+
+  bool load_model(const std::string &model_path,
+                  TextureManager &texture_manager) {
+    std::filesystem::path obj_path(model_path);
+    std::filesystem::path model_dir_path = obj_path.parent_path().parent_path();
+
+    objl::Loader loader;
+    bool res = loader.LoadFile(obj_path.string());
+    if (!res) {
+      fprintf(stderr, "Failed to load model from file %s\n", obj_path.c_str());
+      return false;
+    }
+    for (const auto &l_mesh : loader.LoadedMeshes) {
+      std::vector<Vertex> vertices;
+      std::vector<GLuint> indices;
+      Material material;
+      for (const auto &l_vertix : l_mesh.Vertices) {
+        Vertex vertex = Vertex();
+        vertex.position = glm::vec3(l_vertix.Position.X, l_vertix.Position.Y,
+                                    l_vertix.Position.Z);
+        vertex.normal =
+            glm::vec3(l_vertix.Normal.X, l_vertix.Normal.Y, l_vertix.Normal.Z);
+        vertex.uv = glm::vec2(l_vertix.TextureCoordinate.X,
+                              l_vertix.TextureCoordinate.Y);
+        vertices.push_back(vertex);
+      }
+
+      for (const auto &l_indices : l_mesh.Indices) {
+        indices.push_back(l_indices);
+      }
+
+      if (!l_mesh.MeshMaterial.map_Kd.empty() ||
+          !l_mesh.MeshMaterial.map_Ks.empty()) {
+        std::filesystem::path diffuse_path(l_mesh.MeshMaterial.map_Kd);
+        diffuse_path = model_dir_path / diffuse_path;
+        if (std::filesystem::is_regular_file(diffuse_path)) {
+          texture_manager.load_texture_from_file(diffuse_path.string(),
+                                                 material.diffuse_texture);
+        } else {
+          fprintf(stderr, "Diffuse texture not found at %s\n",
+                  diffuse_path.c_str());
+        }
+        std::filesystem::path specular_path(l_mesh.MeshMaterial.map_Ks);
+        specular_path = model_dir_path / specular_path;
+        if (std::filesystem::is_regular_file(specular_path)) {
+          texture_manager.load_texture_from_file(specular_path.string(),
+                                                 material.specular_texture);
+        } else {
+          fprintf(stderr, "Specular texture not found at %s\n",
+                  specular_path.c_str());
+        }
+        material.shininess = l_mesh.MeshMaterial.Ns;
+      } else {
+        material = Material::get_default_material(texture_manager);
+      }
+
+      Mesh mesh(vertices, indices, material);
+      add_mesh(mesh);
+    }
+    return true;
+  }
+
+public:
+  Transform transform;
+
+  Model() {}
+  Model(const std::string &model_path, TextureManager &texture_manager) {
+    load_model(model_path, texture_manager);
+  }
+  void add_mesh(Mesh &mesh) {
+    mesh.setup();
+    meshes.push_back(mesh);
+  }
 
   void draw(Shader &shader) {
-    shader.set_matrix_4f("model", get_transform());
+    shader.set_matrix_4f("model", transform.get_transform());
     for (Mesh mesh : meshes) {
       mesh.draw(shader);
     }

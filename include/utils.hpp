@@ -1,6 +1,7 @@
 #ifndef UTILS_HPP
 #define UTILS_HPP
 
+#include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <glm/glm.hpp>
@@ -9,6 +10,29 @@
 #include <opencv2/core/matx.hpp>
 #include <sstream>
 #include <string>
+
+template <typename Clock = std::chrono::steady_clock>
+static double time_interval_ms(
+    const typename Clock::time_point &start_time) {
+  return std::chrono::duration<double, std::milli>(
+             Clock::now() - start_time)
+      .count();
+}
+
+static std::string matcher_norm_name(int norm_type) {
+  switch (norm_type) {
+  case cv::NORM_L1:
+    return "NORM_L1";
+  case cv::NORM_L2:
+    return "NORM_L2";
+  case cv::NORM_HAMMING:
+    return "NORM_HAMMING";
+  case cv::NORM_HAMMING2:
+    return "NORM_HAMMING2";
+  default:
+    return "UNKNOWN(" + std::to_string(norm_type) + ")";
+  }
+}
 
 static bool read_file(const std::string &path, std::string &file_content) {
   std::ifstream file(path);

@@ -1,0 +1,2 @@
+k,min_matches,match_ratio,min_inliers,h_reproj_thresh,h_max_iterations,h_confidence,pnp_reproj_thresh,pnp_max_iterations,pnp_confidence
+2,8,0.8,12,5,100,0.995,8,100,0.99

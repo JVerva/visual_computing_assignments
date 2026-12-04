@@ -5,7 +5,6 @@
 #include "input_manager.hpp"
 #include "renderer.hpp"
 #include "texture_manager.hpp"
-#include "themes.hpp"
 #include "utils.hpp"
 #include "window.hpp"
 #include <GLFW/glfw3.h>
@@ -13,10 +12,8 @@
 #include <glm/ext/matrix_float4x4.hpp>
 #include <opencv2/core.hpp>
 #define GLM_ENABLE_EXPERIMENTAL
-#include <glm/detail/qualifier.hpp>
 #include <glm/ext/quaternion_geometric.hpp>
 #include <glm/ext/vector_float3.hpp>
-#include <glm/gtc/constants.hpp>
 #include <glm/gtx/string_cast.hpp>
 #include <memory>
 #include <opencv2/calib3d.hpp>
@@ -70,21 +67,14 @@ int main() {
   std::vector<Vertex> cube_vertices;
   std::vector<uint> cube_indices;
   get_cube_geometry(1, cube_vertices, cube_indices);
-  GLuint cube_diffuse;
-  texture_manager.load_texture_from_color(gruvbox::orange, cube_diffuse);
-  GLuint cube_specular;
-  texture_manager.load_texture_from_color(gruvbox::fg, cube_specular);
   // material
-  Material cube_material;
-  cube_material.diffuse_texture = cube_diffuse;
-  cube_material.specular_texture = cube_specular;
-  cube_material.shininess = 32;
+  Material cube_material = Material::get_default_material(texture_manager);
   // model
   Mesh cube_mesh = Mesh(cube_vertices, cube_indices, cube_material);
   std::shared_ptr<Model> cube = std::make_shared<Model>();
   cube->add_mesh(cube_mesh);
-  cube->scale(glm::vec3(1, 1, 0.1));
-  cube->move(glm::vec3(0.5, 0.5, -0.05));
+  cube->transform.scale(glm::vec3(1, 1, 0.1));
+  cube->transform.move(glm::vec3(0.5, 0.5, -0.05));
   // add cube to scene
   renderer.add_model_to_scene(cube);
 
