@@ -21,6 +21,8 @@
 #include <opencv2/opencv.hpp>
 #include <string>
 
+#define RES_WIDTH 640
+#define RES_HEIGHT 480
 
 const std::string TARGET_IMAGE_PATH =
     std::string(PROJECT_DIR) + "/assets/images/feature_matching/fid_id_0.png";
@@ -36,7 +38,7 @@ enum Mode { FEATURE, POSE };
 
 int main() {
   // component initialization
-  Window window = Window("Calibration", 640, 480);
+  Window window = Window("Feature Tracking", RES_WIDTH, RES_HEIGHT);
   if (!window.init()) {
     fprintf(stderr, "Failed to initialize window!\n");
     return -1;
@@ -55,12 +57,6 @@ int main() {
     return -1;
   }
 
-  CapturePipeline webcam = CapturePipeline();
-  if (!webcam.setup()) {
-    fprintf(stderr, "Failed to initialize webcam capture!\n");
-    return -1;
-  }
-
   // calibrate camera
   std::vector<cv::Mat> calibration_images;
   load_directory_images(CALIBRATION_DIR_PATH, calibration_images);
@@ -69,6 +65,14 @@ int main() {
     fprintf(stderr, "Failed calibration!\n");
   }
 
+  //create webcam capture from calibration resolution
+  CapturePipeline webcam = CapturePipeline();
+  if (!webcam.setup(camera->get_resolution().x, camera->get_resolution().y)) {
+    fprintf(stderr, "Failed to initialize webcam capture!\n");
+    return -1;
+  }
+
+  // initialize all feature trackers
   cv::Mat target_image = cv::imread(TARGET_IMAGE_PATH);
   FeatureTracker sift_feature_tracker = SIFTFeatureTracker(target_image);
   sift_feature_tracker.set_camera_calibration(
@@ -89,7 +93,7 @@ int main() {
   Mode mode = FEATURE;
   FeatureTracker feature_tracker = sift_feature_tracker;
 
-  // light creation
+  // light
   DirectionalLight light;
   light.direction = glm::normalize(glm::vec3(0.0, 0.0, 1.0));
   light.ambient = glm::vec3(0.2);
@@ -107,7 +111,7 @@ int main() {
   model->transform.set_offset_position(default_model_position);
   model->transform.set_offset_rotation(default_model_rotation);
   model->transform.set_offset_scale(default_model_scale);
-  // add cube to scene
+  // add model to scene
   renderer.add_model_to_scene(model);
 
   uint frame = 0;

@@ -230,14 +230,18 @@ protected:
 public:
   cv::Mat frame;
 
-  bool setup() {
+  bool setup(int res_width, int res_height) {
     // open the default webcam (0)
-    capture = cv::VideoCapture(0);
+    capture = cv::VideoCapture(0, cv::CAP_V4L2);
     // Check if the video was opened successfully
     if (!capture.isOpened()) {
       fprintf(stderr, "Failed to open video capture\n");
       return false;
     }
+    capture.set(cv::CAP_PROP_FOURCC,
+            cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
+    capture.set(cv::CAP_PROP_FRAME_WIDTH, res_width);
+    capture.set(cv::CAP_PROP_FRAME_HEIGHT, res_height);
     return true;
   }
 

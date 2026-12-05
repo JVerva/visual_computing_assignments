@@ -77,6 +77,10 @@ public:
     transform = glm::inverse(view);
   }
 
+  glm::vec2 get_resolution(){
+    return resolution;
+  }
+
   glm::vec3 get_position() {
     return glm::vec3(transform[3][0], transform[3][1], transform[3][2]);
   }
