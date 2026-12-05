@@ -19,7 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_INPUT_DIR = ROOT / "assets" / "measurements" / "benchmarks"
 DEFAULT_OUTPUT = DEFAULT_INPUT_DIR / "benchmark_dashboard.html"
 RUNTIME_PREFIX = "feature_tracker_runtime_"
-QUERY_SIZE_PX = 480
+QUERY_IMAGE_WIDTH_PX = 240
+QUERY_IMAGE_HEIGHT_PX = 240
+QUERY_IMAGE_AREA_PX = QUERY_IMAGE_WIDTH_PX * QUERY_IMAGE_HEIGHT_PX
 DETECTOR_ORDER = ("SIFT", "ORB", "SURF", "AKAZE")
 
 REQUIRED_COLUMNS = {
@@ -43,8 +45,8 @@ TIMING_METRICS = {
 CONDITION_COLUMNS = [
     "video",
     "target_size_px",
-    "target_size_ratio_pct",
-    "size_ratio_label",
+    "target_query_area_ratio_pct",
+    "target_query_area_ratio_label",
     "angle_deg",
     "condition",
     "detector_type",
@@ -89,7 +91,7 @@ DETECTOR_DESCRIPTIONS = {
 
 
 def load_benchmark_data(input_dir: Path) -> pd.DataFrame:
-    """Load per-video CSVs and derive target-size and angle conditions."""
+    """Load per-video CSVs and derive target/query area and angle conditions."""
     csv_paths = sorted(input_dir.glob(f"{RUNTIME_PREFIX}*.csv"))
     if not csv_paths:
         raise ValueError(f"No runtime CSV files found in {input_dir}")
@@ -106,29 +108,37 @@ def load_benchmark_data(input_dir: Path) -> pd.DataFrame:
 
         video = csv_path.stem.removeprefix(RUNTIME_PREFIX)
         try:
-            target_size_text, angle_text = video.rsplit("_", 1)
-            target_size_px = int(target_size_text)
+            target_square_side_text, angle_text = video.rsplit("_", 1)
+            target_size_px = int(target_square_side_text)
             angle_deg = int(angle_text)
         except ValueError as error:
             raise ValueError(
-                f"Expected video filename '<target_size_px>_<angle_deg>', "
+                f"Expected video filename '<target_square_side_px>_<angle_deg>', "
                 f"got {video!r}"
             ) from error
         if target_size_px <= 0:
-            raise ValueError(f"Target size must be positive in {csv_path.name}")
+            raise ValueError(
+                f"Target square side length must be positive in {csv_path.name}"
+            )
 
-        size_ratio_pct = 100.0 * target_size_px / QUERY_SIZE_PX
+        target_area_px = target_size_px**2
+        area_ratio_pct = 100.0 * target_area_px / QUERY_IMAGE_AREA_PX
         frame["video"] = video
         frame["target_size_px"] = target_size_px
-        frame["target_size_ratio_pct"] = size_ratio_pct
-        frame["size_ratio_label"] = f"{size_ratio_pct:.1f}%"
+        frame["target_query_area_ratio_pct"] = area_ratio_pct
+        frame["target_query_area_ratio_label"] = f"{area_ratio_pct:.1f}%"
         frame["angle_deg"] = angle_deg
-        frame["condition"] = f"{size_ratio_pct:.1f}% | {angle_deg} deg"
+        frame["condition"] = f"{area_ratio_pct:.1f}% | {angle_deg} deg"
         frames.append(frame)
 
     data = pd.concat(frames, ignore_index=True)
     for column in data.columns:
-        if column not in {"detector_type", "video", "size_ratio_label", "condition"}:
+        if column not in {
+            "detector_type",
+            "video",
+            "target_query_area_ratio_label",
+            "condition",
+        }:
             data[column] = pd.to_numeric(data[column], errors="coerce")
     data["match_percentage"] = (
         100.0 * data["good_match_count"] / data["match_count"]
@@ -212,8 +222,8 @@ def add_condition_trend(
         valid.groupby(
             [
                 "target_size_px",
-                "target_size_ratio_pct",
-                "size_ratio_label",
+                "target_query_area_ratio_pct",
+                "target_query_area_ratio_label",
                 "angle_deg",
                 "video",
                 "detector_type",
@@ -223,28 +233,28 @@ def add_condition_trend(
         .agg(median="median", p95=lambda values: values.quantile(0.95))
     )
     ratios = (
-        data[["target_size_ratio_pct", "size_ratio_label"]]
+        data[["target_query_area_ratio_pct", "target_query_area_ratio_label"]]
         .drop_duplicates()
-        .sort_values("target_size_ratio_pct")["size_ratio_label"]
+        .sort_values("target_query_area_ratio_pct")["target_query_area_ratio_label"]
         .tolist()
     )
     figure = px.line(
         summary,
         x="angle_deg",
         y="median",
-        color="size_ratio_label",
+        color="target_query_area_ratio_label",
         facet_col="detector_type",
         facet_col_wrap=2,
         markers=True,
         custom_data=["video", "p95"],
         category_orders={
-            "size_ratio_label": ratios,
+            "target_query_area_ratio_label": ratios,
             "detector_type": ordered_detectors(valid["detector_type"]),
         },
         labels={
             "angle_deg": "Target angle (degrees)",
             "median": y_label,
-            "size_ratio_label": "Target/query size ratio",
+            "target_query_area_ratio_label": "Size ratio",
             "detector_type": "Detector",
         },
     )
@@ -257,7 +267,7 @@ def add_condition_trend(
     )
     figure.update_layout(
         height=650,
-        legend_title_text="Target/query size ratio",
+        legend_title_text="Size ratio",
     )
     charts.append((section, apply_plot_style(figure, title)))
 
@@ -271,7 +281,7 @@ def add_success_heatmap(
     summary = (
         data.groupby(
             [
-                "target_size_ratio_pct",
+                "target_query_area_ratio_pct",
                 "angle_deg",
                 "detector_type",
             ],
@@ -287,7 +297,7 @@ def add_success_heatmap(
     )
 
     detectors = ordered_detectors(summary["detector_type"].dropna().unique())
-    ratios = sorted(data["target_size_ratio_pct"].dropna().unique())
+    ratios = sorted(data["target_query_area_ratio_pct"].dropna().unique())
     angles = sorted(data["angle_deg"].dropna().unique())
     columns = min(2, len(detectors))
     rows = ceil(len(detectors) / columns)
@@ -305,42 +315,45 @@ def add_success_heatmap(
         column += 1
         detector_data = summary[summary["detector_type"] == detector]
         values = detector_data.pivot(
-            index="target_size_ratio_pct",
+            index="target_query_area_ratio_pct",
             columns="angle_deg",
             values="success_pct",
         ).reindex(index=ratios, columns=angles)
         successful = detector_data.pivot(
-            index="target_size_ratio_pct",
+            index="target_query_area_ratio_pct",
             columns="angle_deg",
             values="successful_frames",
         ).reindex(index=ratios, columns=angles)
         totals = detector_data.pivot(
-            index="target_size_ratio_pct",
+            index="target_query_area_ratio_pct",
             columns="angle_deg",
             values="total_frames",
         ).reindex(index=ratios, columns=angles)
         text = np.empty(values.shape, dtype=object)
-        customdata = np.empty((*values.shape, 2), dtype=float)
+        customdata = np.empty((*values.shape, 4), dtype=float)
         for y_index in range(len(ratios)):
             for x_index in range(len(angles)):
                 value = values.iloc[y_index, x_index]
                 if pd.isna(value):
                     text[y_index, x_index] = ""
-                    customdata[y_index, x_index] = [np.nan, np.nan]
+                    customdata[y_index, x_index] = [np.nan, np.nan, np.nan, np.nan]
                 else:
                     text[y_index, x_index] = f"{value:.0f}%"
                     customdata[y_index, x_index] = [
                         successful.iloc[y_index, x_index],
                         totals.iloc[y_index, x_index],
+                        ratios[y_index],
+                        angles[x_index],
                     ]
 
         figure.add_trace(
             go.Heatmap(
-                x=angles,
-                y=ratios,
+                x=list(range(len(angles))),
+                y=list(range(len(ratios))),
                 z=values.to_numpy(),
                 text=text,
                 texttemplate="%{text}",
+                textfont={"size": 16},
                 customdata=customdata,
                 zmin=0,
                 zmax=100,
@@ -348,7 +361,8 @@ def add_success_heatmap(
                 showscale=index == 0,
                 colorbar={"title": "Frames (%)"} if index == 0 else None,
                 hovertemplate=(
-                    "Target/query size: %{y:.1f}%<br>Angle: %{x} deg"
+                    "Target/query area: %{customdata[2]:.1f}%"
+                    "<br>Angle: %{customdata[3]:.0f} deg"
                     "<br>Success: %{z:.1f}%"
                     "<br>Frames found/total: %{customdata[0]:.0f}/"
                     "%{customdata[1]:.0f}<extra></extra>"
@@ -358,10 +372,16 @@ def add_success_heatmap(
             col=column,
         )
 
-    figure.update_xaxes(title_text="Target angle (degrees)")
+    figure.update_xaxes(
+        title_text="Target angle (degrees)",
+        tickmode="array",
+        tickvals=list(range(len(angles))),
+        ticktext=[f"{angle:g}" for angle in angles],
+    )
     figure.update_yaxes(
-        title_text="Target/query size ratio (%)",
-        tickvals=ratios,
+        title_text="Target/query area ratio (%)",
+        tickmode="array",
+        tickvals=list(range(len(ratios))),
         ticktext=[f"{ratio:.1f}%" for ratio in ratios],
     )
     figure.update_layout(
@@ -450,8 +470,12 @@ def calculate_pose_jitter(data: pd.DataFrame) -> pd.DataFrame:
                         "detector_type": detector,
                         "frame": row.frame,
                         "target_size_px": row.target_size_px,
-                        "target_size_ratio_pct": row.target_size_ratio_pct,
-                        "size_ratio_label": row.size_ratio_label,
+                        "target_query_area_ratio_pct": (
+                            row.target_query_area_ratio_pct
+                        ),
+                        "target_query_area_ratio_label": (
+                            row.target_query_area_ratio_label
+                        ),
                         "angle_deg": row.angle_deg,
                         "condition": row.condition,
                         "rotation_jitter_deg": rotation_change,
@@ -596,7 +620,7 @@ def build_charts(data: pd.DataFrame):
             charts,
             data,
             metric,
-            f"Median and P95 {label.lower()} by angle and size ratio",
+            f"Median {label.lower()} by angle and size ratio",
             label,
             "Runtime",
         )
@@ -618,7 +642,7 @@ def build_charts(data: pd.DataFrame):
             charts,
             data,
             metric,
-            f"Median and P95 {label.lower()} by angle and size ratio",
+            f"Median {label.lower()} by angle and size ratio",
             label,
             "Match quality",
         )
@@ -640,7 +664,7 @@ def build_charts(data: pd.DataFrame):
             charts,
             reprojection,
             "homography_reprojection_error",
-            "Median and P95 reprojection error by angle and size ratio",
+            "Median reprojection error by angle and size ratio",
             "Reprojection error (pixels)",
             "Geometry",
         )
@@ -672,7 +696,7 @@ def build_charts(data: pd.DataFrame):
             charts,
             pose_reprojection,
             "pose_reprojection_error",
-            "Median and P95 pose reprojection error by angle and size ratio",
+            "Median pose reprojection error by angle and size ratio",
             "Pose reprojection error (pixels)",
             "Geometry",
         )
@@ -698,7 +722,7 @@ def build_charts(data: pd.DataFrame):
                 charts,
                 jitter,
                 metric,
-                f"Median and P95 {label.lower()} by angle and size ratio",
+                f"Median {label.lower()} by angle and size ratio",
                 label,
                 "Pose stability",
             )
@@ -786,7 +810,8 @@ def write_dashboard(
              padding: .8rem 1rem; min-width: 150px; }}
     .card strong {{ display: block; font-size: 1.35rem; }}
     .dashboard-section {{ margin: 2rem 0; }}
-    .configuration {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr));
+    .configuration {{ display: grid;
+                      grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr));
                       gap: 1rem; margin: 1.5rem 0; }}
     .config-table {{ background: white; border: 1px solid #e1e6ef; border-radius: 8px;
                      padding: 1rem; min-width: 0; }}
@@ -796,10 +821,14 @@ def write_dashboard(
     th, td {{ border-bottom: 1px solid #e8ecf2; padding: .5rem; text-align: left;
               vertical-align: top; }}
     th {{ background: #f5f7fa; position: sticky; top: 0; }}
-    .charts {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr));
+    .charts {{ display: grid;
+               grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr));
                gap: 1rem; }}
-    .chart {{ background: white; border: 1px solid #e1e6ef; border-radius: 8px;
+    .chart {{ min-width: 0; max-width: 100%; box-sizing: border-box;
+              background: white; border: 1px solid #e1e6ef; border-radius: 8px;
               overflow: hidden; }}
+    .chart > div {{ min-width: 0; max-width: 100%; }}
+    .chart .plotly-graph-div {{ max-width: 100%; }}
     @media (max-width: 600px) {{
       body {{ padding: .75rem; }}
       .charts {{ grid-template-columns: 1fr; }}
@@ -817,7 +846,9 @@ def write_dashboard(
       <div class="card"><strong>{frame_count:,}</strong>detector-frame rows</div>
     </section>
     <p class="note">
-      Target/query size ratio uses a {QUERY_SIZE_PX}px query image.
+      Target/query area ratio is the target square area divided by the
+      {QUERY_IMAGE_WIDTH_PX}x{QUERY_IMAGE_HEIGHT_PX}px query image area.
+      The target square's side length comes from each video filename.
       Box plots pool available frame samples across videos per detector;
       angle/size trend charts and reliability heatmaps remain condition-specific.
       Longer videos contribute more frame samples to pooled box plots.

@@ -24,7 +24,7 @@
 #define MEASURE 1
 
 const std::string TARGET_IMAGE_PATH =
-    std::string(PROJECT_DIR) + "/assets/images/feature_matching/fid_id_0.png";
+    std::string(PROJECT_DIR) + "/assets/images/feature_matching/fid_id_0_small.png";
 const std::string MODEL_PATH = std::string(PROJECT_DIR) +
                                "/assets/models/pistol/source/"
                                "pistol.obj";

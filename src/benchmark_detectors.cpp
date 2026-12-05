@@ -12,7 +12,7 @@
 #include <vector>
 
 const std::string TARGET_IMAGE_PATH =
-    std::string(PROJECT_DIR) + "/assets/images/feature_matching/fid_id_0.png";
+    std::string(PROJECT_DIR) + "/assets/images/feature_matching/fid_id_0_small.png";
 const std::string CALIBRATION_DIR_PATH =
     std::string(PROJECT_DIR) + "/assets/images/calibration";
 const std::string MEASUREMENT_DIR_PATH =
