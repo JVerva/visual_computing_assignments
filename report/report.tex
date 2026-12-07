@@ -6,12 +6,13 @@
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
-\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage[a4paper,margin=20mm]{geometry}
 \usepackage{microtype}
 \usepackage{graphicx}
 \usepackage{float}
 \usepackage{booktabs}
 \usepackage{tabularx}
+\usepackage{longtable}
 \usepackage{amsmath,amssymb}
 \usepackage{siunitx}
 \usepackage{xcolor}
@@ -92,9 +93,7 @@
 \maketitle
 
 \begin{abstract}
-    % Briefly state the application, the implemented system, the evaluation
-    % approach, and the most important result. Write this last.
-    \todo{Write a concise abstract (approximately 100--200 words).}
+This report presents a marker-based augmented reality application that combines OpenCV computer vision with OpenGL rendering. The system calibrates a webcam, detects and matches image features between a target and live video, estimates a homography and camera pose, and uses the resulting pose to align a 3D model with the target. To evaluate tracking performance, four feature detectors (SIFT, ORB, SURF and AKAZE) were tested on the same 20 webcam recordings, spanning four viewing angles and five target-to-query area ratios. The results show a clear trade-off between speed and tracking robustness: ORB had the lowest median detection time at approximately 2 ms per frame, while SIFT was slower at approximately 17 ms but provided the most consistent pose estimates, with strong performance up to a 40-degree viewing angle. No detector reliably estimated pose at 60 degrees. These timings measure feature detection only, not end-to-end application latency.
 \end{abstract}
 
 \tableofcontents
@@ -104,7 +103,7 @@
 \section{Introduction and Goal} \label{sec:intro}
 % =================================================
 
-This project consists of creating an AR application from scratch utilizing OpenCV and OpenGL.
+This project consists of creating an AR application from scratch utilizing OpenCV and OpenGL \cite{Bradski2000_OpenCV,KhronosOpenGL}.
 The main purpose here is to learn through practice the fundamental concepts in both 3D rendering and computer vision, and how they come together to construct augmented reality.
 
 With this in mind, the scope of the final implementation is relatively small: We want to estimate the pose of target image from a camera feed and render a 3D object that is spatially aligned with this target as if it belonged to the physical scene. 
@@ -126,13 +125,13 @@ The whole engine architecture can be broken down and visualized through diagram 
 \end{figure}
 
 
-One of the first thing we need to do when creating an application is to create a window: GLFW was chosen as the window manager library and a Window class was created as wrapper to interact with it in a cleaner way. An Input Manager was also created to handle input coming from said window.
+One of the first thing we need to do when creating an application is to create a window: GLFW was chosen as the window manager library \cite{GLFW_library} and a Window class was created as wrapper to interact with it in a cleaner way. An Input Manager was also created to handle input coming from said window.
 
-To render 3D objects to the screen, I created a Renderer with its own components, I will go into more detail about this class in section \ref{sec:rendering}. But it utilizes OpenGL as the graphics API with Glad as a loader, GLM as the mathematics library and a single header object loader library OBJ\_Loader to load OBJ models.
+To render 3D objects to the screen, I created a Renderer with its own components, I will go into more detail about this class in section \ref{sec:rendering}. But it utilizes OpenGL as the graphics API \cite{KhronosOpenGL}, with Glad as a loader \cite{GLAD_Dav1dde}, GLM as the mathematics library \cite{GLM_g_truc} and a single header object loader library OBJ\_Loader to load OBJ models \cite{OBJ_Loader_Bly7}.
 
-On the computer vision side, OpenCV is the main library used, and a number of components interact with it, Capture Pipeline and Computer Vision wrap some of its funtionality and Feature tracker uses these to compute feature match, find homographies and estimate poses, which will be disscussed in section \ref{sec:comp_vis}.
+On the computer vision side, OpenCV is the main library used \cite{Bradski2000_OpenCV}, and a number of components interact with it, Capture Pipeline and Computer Vision wrap some of its funtionality and Feature tracker uses these to compute feature match, find homographies and estimate poses, which will be disscussed in section \ref{sec:comp_vis}.
 
-Along side the components, Utils was created to hold some general functionality, it uses the stb\_image single header library to load image files. 
+Along side the components, Utils was created to hold some general functionality, it uses the stb\_image single header library to load image files \cite{stb_image_nothings}.
 
 \subsection{Processing Pipeline}
 
@@ -173,9 +172,9 @@ Throught the development of the project, multiple applications were designed on 
 In this section I will go over the main components to the tracking pipeline, all the way from calibration to pose estimation.
 
 \subsection{Camera Calibration} \label{sec:calibration}
-The first part of our tracking pipeline is camera calibration. What we compute though it is the intrinsic parameters K of whatever camera we choose to calibrate. In the context of this project, this is very important firstly to correctly establish the relationship between our detected features in 2D image space and their positions in 3D space and secondly to apply these intrinsic parameters to our digital camera, thus mimicking the lens through which our camera sees the world into our final render, enabling our 3D objects to blend in correcly.
+The first part of our tracking pipeline is camera calibration \cite{Bradski2000_OpenCV,ZollmannLanglotz2026_VC}. What we compute though it is the intrinsic parameters K of whatever camera we choose to calibrate. In the context of this project, this is very important firstly to correctly establish the relationship between our detected features in 2D image space and their positions in 3D space and secondly to apply these intrinsic parameters to our digital camera, thus mimicking the lens through which our camera sees the world into our final render, enabling our 3D objects to blend in correcly.
 
-First we have to collect some images taken from our computer webcam of a checkerboard pattern taken from various different angles and distances.
+First we have to collect some images taken from our computer webcam of a checkerboard pattern taken from various different angles and distances (the images used for calibration are included in Appendix~\ref{app:image-samples}, in Figure~\ref{fig:calibration-views}).
 This is necessary since for calibration to be possible, we need to collect multiple mapping of 3D world coordinate points to 2D points on the image plane and a checker board has a lot of high contrast and regular geometry, making corner detection easy and 3D measurements locally known.
 
 In our project we save all of these photos into a directory that we can load and pass along side the chekerboard pattern dimensions into our Camera object upon running a calibration sequence like so:
@@ -312,11 +311,11 @@ The next step is to connect the webcam stream to our feature tracker. Every rend
     }
 \end{lstlisting}
 
-\texttt{knnMatch} returns for each feature the K(=2) best matches. We then compare the distance between these matches and perform a Lowie's ratio test, discarding any that are closer than our defined ratio. Allowing us to catch and eliminate some ambiguos matches.
+\texttt{knnMatch} returns for each feature the K(=2) best matches. We then compare the distance between these matches and perform Lowe's ratio test \cite{lowe2004distinctive}, discarding any that are closer than our defined ratio. Allowing us to catch and eliminate some ambiguos matches.
 
 \subsection{Robust Homography Estimation}
 The following stage in the feature tracking pipeline is the computation of the homography matrix, which represents the transformation from query image points to target image points. Since our feature detection algorithms detect a lot of features and ultimately a lot of feature matches (that don't necessarily correspond to true matches), we need to perform some kind of outlier detection (and removal) in finding our homography matrix, thus eliminating potentially a lot of noise corresponding to these fake matches that might distort our projections from one image to the other.
-We use RANSAC in this case, and we can do it while finding the matrix by simply specifying it in the parameters of openCV's \texttt{findHomography}:
+We use RANSAC in this case, and we can do it while finding the matrix by simply specifying it in the parameters of OpenCV's \texttt{findHomography} \cite{Bradski2000_OpenCV,ZollmannLanglotz2026_VC}:
 
 \begin{lstlisting}[style=cppstyle,
                    caption={Code to find good matches.},
@@ -381,7 +380,7 @@ We can then estimate the camera's pose using OpenCV's \texttt{solvePnPRansac}:
     }
 \end{lstlisting}
 
-Similarly to our homography estimation, we use RANSAC here while solving the PnP problem from our given object points and image points, resulting in a more robust pose estimation.
+Similarly to our homography estimation, we use RANSAC here while solving the PnP problem from our given object points and image points, resulting in a more robust pose estimation \cite{Bradski2000_OpenCV,ZollmannLanglotz2026_VC}.
 % =================================================
 \section{Rendering and AR Integration}
 % =================================================
@@ -390,7 +389,7 @@ Similarly to our homography estimation, we use RANSAC here while solving the PnP
 In this section I will go over how rendering is done in OpenGL, how I implemented my renderer to match the specifications and also how it is connected and integrated with our computer vision calibration and pose estimation.
 
 \subsection{OpenGL Rendering Pipeline}
-To render 3D geometry in my engine, I create a Renderer class that is responsible for the whole pipeline.
+To render 3D geometry in my engine, I create a Renderer class that is responsible for the whole pipeline, following the OpenGL rendering model \cite{KhronosOpenGL,deVries_LearnOpenGL_Web}.
 The renderer needs a camera reference in order to work given the fact that we need its view and projection matrices.
 We can additionally provide a directional light structure to provide some bascic lighting (disscussed in section \ref{sec:light}), add models to our scene and lastly set a backgroud texture in order to render a full background in our scene (section \ref{sec:back}).
 
@@ -424,7 +423,7 @@ To disscuss in further detail how the rendering is actually done, I will go over
 A model in this project is essentially the combination of a collection of meshes and a transform. The meshes themselves are a combination of vertex data and a material and they correspond to the most basic drawable component in the engine.
 
 \paragraph{Vertex Objects}
-Each mesh stores a list of vertices and indices, together with a material. A vertex contains its position, normal and UV texture coordinates. During setup, these are copied to a vertex buffer object, while the indices are stored in an element buffer object. A vertex array object records how OpenGL should interpret the vertex data: locations 0, 1 and 2 correspond to position, normal and UV coordinates respectively. The index buffer lets us describe the mesh as triangles without repeating vertex data.
+Each mesh stores a list of vertices and indices, together with a material. A vertex contains its position, normal and UV texture coordinates. During setup, these are copied to a vertex buffer object, while the indices are stored in an element buffer object. A vertex array object records how OpenGL should interpret the vertex data: locations 0, 1 and 2 correspond to position, normal and UV coordinates respectively. The index buffer lets us describe the mesh as triangles without repeating vertex data \cite{deVries2020_LearnOpenGL}.
 
 \begin{lstlisting}[style=cppstyle,
                    caption={Vertex attributes and mesh buffers.},
@@ -529,7 +528,7 @@ struct DirectionalLight {
 \end{lstlisting}
 
 \paragraph{Fragment Shader}
-The fragment shader combines the material textures with the light to calculate the final colour for each fragment. It adds an ambient contribution, calculates diffuse illumination from the angle between the surface normal and light direction, and adds a specular highlight based on the reflected light and the view direction. The material's shininess controls how concentrated that highlight is. The resulting ambient, diffuse and specular terms are added together and written as the fragment colour.
+The fragment shader combines the material textures with the light to calculate the final colour for each fragment. It adds an ambient contribution, calculates diffuse illumination from the angle between the surface normal and light direction, and adds a specular highlight based on the reflected light and the view direction. The material's shininess controls how concentrated that highlight is. The resulting ambient, diffuse and specular terms are added together and written as the fragment colour \cite{deVries2020_LearnOpenGL,deVries_LearnOpenGL_Web}.
 
 \begin{lstlisting}[style=cppstyle,
                    caption={Ambient, diffuse, and specular lighting.},
@@ -681,7 +680,7 @@ camera->set_transform_from_view(view);
 \end{lstlisting}
 
 \subsection{Model Loading} \label{sec:loading}
-The \texttt{Model} class loads an OBJ file with the \texttt{OBJ\_Loader} library. The loader returns the model as a collection of meshes. For each mesh, the implementation copies the vertex positions, normals and UV coordinates into the engine's \texttt{Vertex} format and copies its indices. It also reads the diffuse and specular texture maps and shininess value from the material data when available; the material and texture handling is described in Section~\ref{sec:light}. Each resulting mesh is added to the model, and \texttt{add\_mesh} calls its setup method to create the OpenGL buffers described in Section~\ref{sec:rendering}.
+The \texttt{Model} class loads an OBJ file with the \texttt{OBJ\_Loader} library \cite{OBJ_Loader_Bly7}. The loader returns the model as a collection of meshes. For each mesh, the implementation copies the vertex positions, normals and UV coordinates into the engine's \texttt{Vertex} format and copies its indices. It also reads the diffuse and specular texture maps and shininess value from the material data when available; the material and texture handling is described in Section~\ref{sec:light}. Each resulting mesh is added to the model, and \texttt{add\_mesh} calls its setup method to create the OpenGL buffers described in Section~\ref{sec:rendering}.
 
 \begin{lstlisting}[style=cppstyle,
                    caption={Converting a loaded OBJ mesh into an engine mesh.},
@@ -755,112 +754,453 @@ In the application, the pistol OBJ file is loaded by constructing a \texttt{Mode
 \section{Experimental Evaluation} \label{sec:experiments}
 % =================================================
 
-Evaluate the implemented system through a set of clearly defined
-experiments. Each experiment should be reproducible and should answer a
-specific research question.
+In this section I will go over the experiments I conducted to benchamrk my system as well as answer some research questions. Although I try and answer multiple questions there was a single expirement setup to gather data that I will describe bellow.
 
 \subsection{Evaluation Setup}
-Describe the hardware, software environment, test data, camera settings,
-lighting conditions, and other relevant setup details. State how many
-trials or frames were used.
 
-\subsection{Experiment 1: [Experiment Name]}
-\subsubsection{Research Question}
-What specific question is this experiment intended to answer?
+\subsubsection{Physical Setup}
+The overall goal I had in my experiments was to benchamrk how robust and fast multiple feature detector algortithms are and compare them. To do so I wanted to be able to have the different detectors operate on the same input data. As such I wanted to record multiple videos of the same fiducial marker from different distances and angles from the camera.
 
-\subsubsection{Experimental Design}
-Describe the test scenario and why it is suitable for answering the
-research question.
+To try and get the most consistent and fair results I obtained the data in the following way:
 
-\subsubsection{Variables and Measurements}
-Identify the independent variables, dependent variables, and controlled
-variables. Define how each measurement is calculated.
+I found a fairly long table in the best lit environment I could find. Printed and framed my chosen fidutial marker(\ref{fig:fid}) and placed both my computer and frame on top of the table facing each other. I then ajusted the height of the frame as to appear in the center of my laptop's webcam footage.
+Bellow the marker frame, I placed a polar graph paper centering the frame to the center of the polar graph(\ref{fig:polar}).
 
-\subsubsection{Procedure}
-Describe the steps followed so that the experiment can be repeated.
-
-\subsubsection{Results}
-Present the observations using suitable figures, tables, or plots.
-
-\begin{table}[H]
-    \centering
-    \caption{Example results table. Replace the placeholder columns and values.}
-    \label{tab:experiment1}
-    \begin{tabular}{lrrr}
-        \toprule
-        \textbf{Condition} & \textbf{Metric 1} & \textbf{Metric 2} & \textbf{Metric 3} \\
-        \midrule
-
-        \bottomrule
-    \end{tabular}
-\end{table}
-
-% Example figure. Put image files in a folder named "figures".
 \begin{figure}[H]
     \centering
-    % \includegraphics[width=0.8\textwidth]{figures/experiment1-results.png}
-    \fbox{\parbox[c][4cm][c]{0.8\textwidth}{
-        \centering [Insert experiment plot or representative result here]
-    }}
-    \caption{Placeholder for an experimental result.}
-    \label{fig:experiment1}
+    \begin{subfigure}[t]{0.47\textwidth}
+        \centering
+        \includegraphics[width=\linewidth,height=4cm,keepaspectratio]{images/setup/polar_graph_paper.jpg}
+        \caption{Polar graph paper used to estimate the viewing angle.}
+        \label{fig:polar}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.47\textwidth}
+        \centering
+        \includegraphics[width=\linewidth,height=4cm,keepaspectratio]{images/setup/fid_id_0.png}
+        \caption{Fiducial target used in the recordings.}
+        \label{fig:fid}
+    \end{subfigure}
+    \caption{Materials used to set up the video recordings.}
+    \label{fig:experiment-setup}
 \end{figure}
 
-\subsubsection{Interpretation}
-Explain what the results indicate in relation to the research question.
-Discuss trends, unexpected observations, uncertainty, and possible
-confounding factors.
+I then recorded multiple videos from my computer webcam with a fixed resolution and duration.
 
-\subsection{Additional Experiments}
-% Duplicate the Experiment 1 subsection for each additional experiment.
-% Possible topics include:
-% - tracking accuracy under different lighting or viewing angles;
-% - robustness to occlusion, motion blur, or partial target visibility;
-% - pose stability over time;
-% - rendering alignment error;
-% - frame rate and end-to-end latency.
-\todo{Add further experiments using the same structure.}
+For each of the videos I would fix the computer in one place, starting very close to the marker and increment the angle of the frame relative to the computer from $0\deg$ to $60\deg$ in increments of $20\deg$ (measured by the polar graph paper). After finalizing all the angle increments I would place the computer farther away and repeat the angle changes. I didn't record the distance from camera to marker, but estimated the size of the marker in the individual videos, thus obtaining the size ratio between the size of the marker in the query image and the size of the marker in the target video.
+
+\subsubsection{Software Setup}
+One of the biggest problems I encountered before starting the measurements, was how I was going to setup the different detectors in order to obtain fair results, this is a hard question to answer since different algorithms use different descriptors and techniques to describe and find features, most of the time the parameters cannot be easily translated from one descriptor to the other. I decided to simply utilize the default parameters for all of them, trusting OpenCV's defaults to be a good choise, I also fixed other variables shared between all algorithms during feature tracking, such as RANSAC parameters, D-Lowie test ratios, etc.
+
+\subsection{Feature-Detector Performance and Robustness}
+\subsubsection{Research Question}
+This experiment addresses three questions:
+\begin{itemize}
+    \item How performant are different feature detectors in terms of processing time?
+    \item How robust are the detectors to changes in target scale and angle?
+    \item How does tracking robustness affect jitter in the estimated pose?
+\end{itemize}
+
+\subsubsection{Experimental Measurements}
+The same 20 videos were processed using SIFT \cite{lowe2004distinctive}, ORB \cite{rublee2011orb}, SURF \cite{bay2006surf} and AKAZE \cite{alcantarilla2013fast}. The videos were captured at $640 \times 480$ resolution and cover four target angles ($0^\circ$, $20^\circ$, $40^\circ$ and $60^\circ$) at five target-to-query area ratios (8.5\%, 15.7\%, 39.1\%, 73.0\% and 212.7\%). These ratios describe the target's apparent area in the video relative to the query image, not the camera-to-target distance. The independent variables are detector, target angle and area ratio; the same recordings and resolution were used for each detector.
+
+A lot of measurements and variables are saved every frame, but the following were the ones I considered more imporatant to show the results:
+
+\begin{itemize}
+    \item Per-frame feature detection time, in milliseconds.
+    \item The percentage of frames for which a homography and a pose were successfully estimated.
+    \item The percentage retained at each matching stage: good matches among candidate matches, homography inliers among good matches, and pose inliers among homography inliers.
+    \item The median frame-to-frame change in estimated rotation, in degrees, as an indicator of pose jitter.
+\end{itemize}
+Shared matching and RANSAC parameters were held constant, while each detector used its configured OpenCV parameters. The detector and global settings are listed in Appendix~\ref{app:experiment-parameters}.
+
+\subsubsection{Procedure}
+Each recording was replayed through each detector. For every frame, the benchmark recorded detection time, match and inlier counts at each stage, and whether the tracking pipeline produced a homography and a pose. Results were grouped by detector, target angle and area ratio. Detection times and stage-retention percentages are summarized as distributions, homography and pose success as percentages for each condition, and pose jitter as the median rotation change. Midpoint examples from the recordings are shown in Figure~\ref{fig:video-samples} in Appendix~\ref{app:image-samples}.
+
+\subsubsection{Results}
+Here are the results:
+
+\paragraph{Detection time.}
+ORB is the fastest detector, with a median detection time of about 2 ms per frame. SURF and AKAZE are intermediate at roughly 9 ms and 11 ms, while SIFT is the slowest at about 17 ms. SIFT and SURF also show wider upper tails and more high-time outliers than ORB, so their median times do not describe their slowest frames.
+
+\begin{figure}[!h]
+    \centering
+    \includegraphics[width=0.4\textwidth]{images/measurements/overall-per-frame-detection-time-ms-acro.png}
+    \caption{Per-frame feature detection time across the recorded videos. The box plots compare the distribution for each detector.}
+    \label{fig:detector-runtime}
+\end{figure}
+
+\paragraph{Match and inlier retention.}
+Figure~\ref{fig:match-quality-stages} compares the per-frame percentage of matches retained at each successive stage. The median good-match fraction is approximately 38\% for SIFT, 34\% for SURF, 16\% for ORB and 10\% for AKAZE. For homography inliers among good matches, the median is about 90\% for SIFT, 53\% for ORB and 37\% for SURF; AKAZE has a broad distribution with a median near zero. The pose-inlier ratio is generally concentrated toward the high end for SIFT, while the other detectors show wider distributions that frequently include zero.
+
+\begin{figure}[!h]
+    \centering
+    \begin{subfigure}[t]{0.30\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/measurements/overall-per-frame-good-matches-candidate.png}
+        \caption{Good matches / candidate matches.}
+    \end{subfigure}
+    \begin{subfigure}[t]{0.30\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/measurements/overall-per-frame-homography-inliers-goo.png}
+        \caption{Homography inliers / good matches.}
+    \end{subfigure}
+    \begin{subfigure}[t]{0.30\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/measurements/overall-per-frame-pose-inliers-homograph.png}
+        \caption{Pose inliers / homography inliers.}
+    \end{subfigure}
+    \caption{Per-frame distributions of match and inlier retention at successive stages of the tracking pipeline. Each percentage uses the preceding stage as its denominator.}
+    \label{fig:match-quality-stages}
+\end{figure}
+
+\paragraph{Homography and pose success.}
+The heatmaps in Figure~\ref{fig:tracking-success} show that SIFT produced homographies and poses in nearly all frames at angles up to $40^\circ$ across the tested area ratios, but its pose success dropped to zero at $60^\circ$. SURF produced homographies in most conditions, although pose success declined at smaller target ratios and larger angles. ORB could still produce homographies in some large-target conditions but often failed to produce a pose from them; for example, at a 212.7\% area ratio its homography success remained high across angles while pose success fell from 71\% at $0^\circ$ to 1\% at $20^\circ$ and zero at $40^\circ$ and $60^\circ$. AKAZE was more intermittent: its pose success was high in a few large-target conditions but zero in many of the smaller-target conditions.
+
+\begin{figure}[!h]
+    \centering
+    \begin{subfigure}[t]{0.49\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/measurements/frames-with-a-homography.png}
+        \caption{Frames with an estimated homography.}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.49\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/measurements/frames-with-an-estimated-pose.png}
+        \caption{Frames with an estimated pose.}
+    \end{subfigure}
+    \caption{Tracking success by detector, target-to-query area ratio and target angle.}
+    \label{fig:tracking-success}
+\end{figure}
+
+\paragraph{Pose jitter.}
+The plot in Figure~\ref{fig:pose-jitter} shows near-zero median rotation changes for SIFT in conditions where it consistently estimates a pose. SURF has large rotation changes, exceeding $100^\circ$ in several conditions. Low or zero jitter should be interpreted alongside pose success: where a detector rarely returns a pose, a low median change does not by itself indicate reliable tracking.
+
+\begin{figure}[!h]
+    \centering
+    \includegraphics[width=0.3\textwidth]{images/measurements/median-frame-to-frame-rotation-change-de.png}
+    \caption{Median frame-to-frame rotation change by detector, target angle and target-to-query area ratio.}
+    \label{fig:pose-jitter}
+\end{figure}
 
 % =================================================
 \section{Discussion}
+\label{sec:discussion}
 % =================================================
 
-Discuss the system as a whole, drawing on the implementation and
-experimental results.
+The evaluation shows that detector performance is not captured by runtime or match count alone. The plots in Section~\ref{sec:experiments} follow the tracking pipeline from candidate matches through homography and pose estimation, while also showing how success changes with target angle and apparent size.
 
-\subsection{What Works Well}
-Identify the parts of the system that perform reliably and explain
-which design choices contribute to this behaviour.
+\subsection{Degradation Through the Tracking Pipeline}
+The first stage separates the detectors by the fraction of candidate matches that pass the D.Lowie ratio test (good-matches): SIFT and SURF have the highest medians, while ORB and AKAZE have lower medians (Figure~\ref{fig:match-quality-stages}). But this does not mean that the meatches are consistent with the target they are meant to track. At the homography stage, SIFT retains the largest median proportion of good matches as inliers. SURF's lower homography-inlier fraction, despite its relatively high good-match fraction, indicates that more of its accepted matches are inconsistent with the fitted homography. ORB has fewer good matches overall, but a larger fraction of those matches carry on into the homography estimation. Both AKAZE and ORB show a very broad distribution leaning twoards zero, showing a lot of unstability.
 
-\subsection{Limitations and Failure Cases}
-Describe known limitations and situations in which the system fails or
-produces degraded results. Support the discussion with observations
-where possible.
+The final pose stage creates a further distinction between computing a homography and ending up with a usable pose. SIFT's pose-inlier ratios are generally high, while ORB, SURF and AKAZE have much more variable ratios and frequent zero values. The success heatmaps in Figure~\ref{fig:tracking-success} provide that complementary view: ORB can maintain high homography success at a large area ratio while pose success falls from 71\% at $0^\circ$ to 1\% at $20^\circ$ and zero at $40^\circ$ and $60^\circ$. Thus, detecting matches and fitting a homography are necessary but not sufficient for producing a pose.
 
-\subsection{Sources of Error}
-Discuss relevant sources of error, such as calibration inaccuracies,
-feature ambiguity, outlier matches, pose-estimation noise, latency,
-coordinate conversion, or rendering misalignment.
+\subsection{Robustness to Angle and Scale}
+SIFT provides the most consistent pose coverage in the tested conditions up to $40^\circ$, but its pose success also falls to zero at $60^\circ$ (Figure~\ref{fig:tracking-success}). SURF often finds homographies, but this advantage weakens at the pose stage, particularly for smaller target areas and larger angles. ORB's homography-to-pose gap is especially clear in the large-area condition described above. AKAZE produces pose estimates in a few conditions but fails in many others, so its moderate detection time does not translate to consistent tracking.
+
+Pose jitter supports the same comparison, but must be read together with pose coverage. SIFT has near-zero median rotation change where it consistently estimates a pose, whereas SURF exceeds $100^\circ$ in several conditions (Figure~\ref{fig:pose-jitter}). A low jitter value by itself is not evidence of stable tracking if few poses are available. The results indicate that SIFT is the most robust of the tested detectors for this setup, while no detector is reliable at the highest angle.
+
+\subsection{Runtime Trade-offs}
+ORB has the lowest median detection time at about 2 ms per frame, compared with approximately 9 ms for SURF, 11 ms for AKAZE and 17 ms for SIFT (Figure~\ref{fig:detector-runtime}). This makes ORB attractive when detection speed is the primary constraint, but its speed comes with lower pose coverage in several conditions. SIFT requires more detection time yet provides stronger match retention and more consistent pose estimates in this test. The benchmark measures only detector time since the following stages, especially matching, highly depend on how many features the algorithms were able to produce and is not dependant on the detector it self, so these results do not establish end-to-end application delay or frame rate.
+
+\subsection{Limitations and Sources of Error}
+The findings are descriptive and come from one recording setup, without independent repeated recordings for each condition. Frames from the same video are temporally related, so a large number of frame-level measurements should not be treated as an equivalent number of independent trials. The physical setup was not the most precise by any measure, the lighting conditions were not optimal and only one camera resolution was tested.
+
+The detectors used their OpenCV default parameters, while shared matching and RANSAC settings were held constant (Appendix~\ref{app:experiment-parameters}). This makes the comparison reproducible for the chosen configuration, but it does not guarantee that each detector was optimally or equally tuned. Lastly, the jitter metric measures frame-to-frame change, not error against a ground-truth pose.
 
 \subsection{Possible Improvements}
-Propose realistic improvements. Explain which limitations each
-improvement would address and, where possible, how its effect could
-be evaluated.
+Future measurements should repeat each angle and area-ratio condition across multiple recordings and, if possible, multiple sessions. The testing should be done in a more controlled environment with lighting metrics and stable ways of controlling distance and allignment. Recordings should be done accross multiple different resolution to futher compare the algorithms. Since the quality of the features varies from detector to detector, different markers should have been tested. Finally, it would be ideal to sweep through the parameters of each of the detectors and compare them at their best.
 
 % =================================================
 \section{Conclusion}
 % =================================================
 
-Summarise the implemented system, the extent to which the project goal
-was achieved, and the most important findings from the evaluation.
-Keep the conclusion focused on outcomes rather than introducing new
-technical details.
+An AR application was built using OpenGL and OpenCV and the main goal for the project was achieved, I learned a lot about both 3D rendering anc computer vision, while also sucessfully producing the intended application. Some experiments were conducted to show the differences between different feature detectors and also give a lot more insight about what is necessary to produce meaningfull results, there is a lot I would changes next time around.
+
+
+\appendix
+\section{Calibration and Video Samples}
+\label{app:image-samples}
+
+\subsection{Camera Calibration Views}
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/calibration/mpv-shot0002.jpg}
+        \caption{View 1}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/calibration/mpv-shot0003.jpg}
+        \caption{View 2}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/calibration/mpv-shot0004.jpg}
+        \caption{View 3}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/calibration/mpv-shot0005.jpg}
+        \caption{View 4}
+    \end{subfigure}
+
+    \par\medskip
+
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/calibration/mpv-shot0006.jpg}
+        \caption{View 5}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/calibration/mpv-shot0007.jpg}
+        \caption{View 6}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/calibration/mpv-shot0008.jpg}
+        \caption{View 7}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/calibration/mpv-shot0009.jpg}
+        \caption{View 8}
+    \end{subfigure}\hfill
+
+    \par\medskip
+
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/calibration/mpv-shot0010.jpg}
+        \caption{View 9}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/calibration/mpv-shot0011.jpg}
+        \caption{View 10}
+    \end{subfigure}
+    \caption{Ten checkerboard views used to estimate the camera intrinsics, arranged in a 3-by-4 grid.}
+    \label{fig:calibration-views}
+\end{figure}
+
+\subsection{Video Frame Samples}
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/70_0.png}
+        \caption{\texttt{70\_0}}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/70_20.png}
+        \caption{\texttt{70\_20}}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/70_40.png}
+        \caption{\texttt{70\_40}}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/70_60.png}
+        \caption{\texttt{70\_60}}
+    \end{subfigure}
+
+    \par\smallskip
+
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/95_0.png}
+        \caption{\texttt{95\_0}}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/95_20.png}
+        \caption{\texttt{95\_20}}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/95_40.png}
+        \caption{\texttt{95\_40}}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/95_60.png}
+        \caption{\texttt{95\_60}}
+    \end{subfigure}
+
+    \par\smallskip
+
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/150_0.png}
+        \caption{\texttt{150\_0}}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/150_20.png}
+        \caption{\texttt{150\_20}}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/150_40.png}
+        \caption{\texttt{150\_40}}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/150_60.png}
+        \caption{\texttt{150\_60}}
+    \end{subfigure}
+
+    \par\smallskip
+
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/205_0.png}
+        \caption{\texttt{205\_0}}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/205_20.png}
+        \caption{\texttt{205\_20}}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/205_40.png}
+        \caption{\texttt{205\_40}}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/205_60.png}
+        \caption{\texttt{205\_60}}
+    \end{subfigure}
+
+    \par\smallskip
+
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/350_0.png}
+        \caption{\texttt{350\_0}}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/350_20.png}
+        \caption{\texttt{350\_20}}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/350_40.png}
+        \caption{\texttt{350\_40}}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/video_samples/350_60.png}
+        \caption{\texttt{350\_60}}
+    \end{subfigure}
+    \caption{Midpoint frames sampled from the 20 recorded videos. Labels match the source video filenames.}
+    \label{fig:video-samples}
+\end{figure}
+
+\pagebreak
+
+\section{Experiment Parameter Tables}
+\label{app:experiment-parameters}
+\setcounter{table}{0}
+\renewcommand{\thetable}{\thesection.\arabic{table}}
+\small
+
+\subsection{Feature-Tracker Global Parameters}
+\begin{longtable}{@{}p{3.3cm}p{1.3cm}p{10.3cm}@{}}
+\caption{Global parameters used by the feature tracker.}
+\label{tab:feature-tracker-globals}\\
+\toprule
+\textbf{Parameter} & \textbf{Value} & \textbf{Description} \\
+\midrule
+\endfirsthead
+\multicolumn{3}{c}{\tablename~\thetable{} -- continued} \\
+\toprule
+\textbf{Parameter} & \textbf{Value} & \textbf{Description} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{3}{r}{Continued on next page} \\
+\endfoot
+\bottomrule
+\endlastfoot
+\texttt{k} & 2 & Nearest-neighbor candidates requested for the Lowe ratio test. \\
+\texttt{min\_matches} & 8 & Minimum good matches required before attempting homography. \\
+\texttt{match\_ratio} & 0.8 & Lowe ratio threshold; lower values apply a stricter match test. \\
+\texttt{min\_inliers} & 12 & Minimum homography inliers required before attempting pose estimation. \\
+\texttt{h\_reproj\_thresh} & 5 & Homography RANSAC reprojection threshold, in pixels. \\
+\texttt{h\_max\_iterations} & 100 & Maximum RANSAC iterations for homography estimation. \\
+\texttt{h\_confidence} & 0.995 & Desired RANSAC confidence for homography estimation. \\
+\texttt{pnp\_reproj\_thresh} & 8 & PnP RANSAC reprojection threshold, in pixels. \\
+\texttt{pnp\_max\_iterations} & 100 & Maximum RANSAC iterations for pose estimation. \\
+\texttt{pnp\_confidence} & 0.99 & Desired RANSAC confidence for pose estimation. \\
+\end{longtable}
+
+\subsection{Detector Parameters}
+\begin{longtable}{@{}p{1.4cm}p{3cm}p{2.6cm}p{7.6cm}@{}}
+\caption{Detector and matcher parameters shown in the experiment configuration.}
+\label{tab:detector-parameters}\\
+\toprule
+\textbf{Detector} & \textbf{Parameter} & \textbf{Value} & \textbf{Description} \\
+\midrule
+\endfirsthead
+\multicolumn{4}{c}{\tablename~\thetable{} -- continued} \\
+\toprule
+\textbf{Detector} & \textbf{Parameter} & \textbf{Value} & \textbf{Description} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{r}{Continued on next page} \\
+\endfoot
+\bottomrule
+\endlastfoot
+SIFT & \texttt{contrastThreshold} & 0.040000 & SIFT contrast cutoff; higher values reject more weak features. \\
+ & \texttt{edgeThreshold} & 10.000000 & Border exclusion/edge threshold used by the detector. \\
+ & \texttt{matcher\_norm} & \texttt{NORM\_L2} & Distance norm used by the brute-force matcher. \\
+ & \texttt{matcher\_type} & \texttt{BFMatcher} & Descriptor matcher implementation. \\
+ & \texttt{nOctaveLayers} & 3 & Number of scale-space layers per octave. \\
+ & \texttt{nfeatures} & 0 & Maximum SIFT features; zero means no feature-count limit. \\
+ & \texttt{sigma} & 1.600000 & SIFT Gaussian sigma for the initial octave. \\
+ORB & \texttt{WTA\_K} & 4 & Number of points compared for each ORB descriptor element. \\
+ & \texttt{edgeThreshold} & 31 & Border exclusion/edge threshold used by the detector. \\
+ & \texttt{fastThreshold} & 20 & ORB FAST corner detector threshold. \\
+ & \texttt{firstLevel} & 0 & ORB pyramid level containing the original image. \\
+ & \texttt{matcher\_norm} & \texttt{NORM\_HAMMING} & Distance norm used by the brute-force matcher. \\
+ & \texttt{matcher\_type} & \texttt{BFMatcher} & Descriptor matcher implementation. \\
+ & \texttt{nfeatures} & 500 & Maximum number of features retained by the detector. \\
+ & \texttt{nlevels} & 8 & Number of ORB image-pyramid levels. \\
+ & \texttt{patchSize} & 31 & ORB descriptor patch size, in pixels. \\
+ & \texttt{scaleFactor} & 1.200000 & Scale multiplier between adjacent ORB pyramid levels. \\
+ & \texttt{scoreType} & 0 & Keypoint ranking enum (0 is Harris, 1 is FAST). \\
+SURF & \texttt{extended} & 0 & SURF descriptor mode; enabled produces the extended descriptor. \\
+ & \texttt{hessianThreshold} & 400.000000 & SURF minimum Hessian response for a keypoint. \\
+ & \texttt{matcher\_norm} & \texttt{NORM\_L2} & Distance norm used by the brute-force matcher. \\
+ & \texttt{matcher\_type} & \texttt{BFMatcher} & Descriptor matcher implementation. \\
+ & \texttt{nOctaveLayers} & 3 & Number of scale-space layers per octave. \\
+ & \texttt{nOctaves} & 8 & Number of scale-space octaves. \\
+ & \texttt{upright} & 0 & SURF orientation mode; enabled skips orientation estimation. \\
+AKAZE & \texttt{descriptorChannels} & 3 & Number of channels used by the AKAZE descriptor. \\
+ & \texttt{descriptorSize} & 0 & AKAZE descriptor size in bits; zero selects the full descriptor. \\
+ & \texttt{descriptorType} & 5 & AKAZE descriptor family enum (5 is MLDB). \\
+ & \texttt{diffusivity} & 1 & Diffusion model enum used to build the AKAZE scale space. \\
+ & \texttt{matcher\_norm} & \texttt{NORM\_HAMMING} & Distance norm used by the brute-force matcher. \\
+ & \texttt{matcher\_type} & \texttt{BFMatcher} & Descriptor matcher implementation. \\
+ & \texttt{nOctaveLayers} & 3 & Number of scale-space layers per octave. \\
+ & \texttt{nOctaves} & 8 & Number of scale-space octaves. \\
+ & \texttt{threshold} & 0.001000 & AKAZE detector response threshold; higher values reject more features. \\
+\end{longtable}
+\normalsize
 
 % -------------------------------------------------
 % References
 % -------------------------------------------------
-% Add references to a .bib file and uncomment the lines below if using BibTeX.
-% \bibliographystyle{IEEEtran}
-% \bibliography{references}
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
 
 \end{document}
