@@ -93,7 +93,7 @@
 \maketitle
 
 \begin{abstract}
-This report presents a marker-based augmented reality application that combines OpenCV computer vision with OpenGL rendering. The system calibrates a webcam, detects and matches image features between a target and live video, estimates a homography and camera pose, and uses the resulting pose to align a 3D model with the target. To evaluate tracking performance, four feature detectors (SIFT, ORB, SURF and AKAZE) were tested on the same 20 webcam recordings, spanning four viewing angles and five target-to-query area ratios. The results show a clear trade-off between speed and tracking robustness: ORB had the lowest median detection time at approximately 2 ms per frame, while SIFT was slower at approximately 17 ms but provided the most consistent pose estimates, with strong performance up to a 40-degree viewing angle. No detector reliably estimated pose at 60 degrees. These timings measure feature detection only, not end-to-end application latency.
+This report presents a marker-based augmented reality application that combines OpenCV computer vision with OpenGL rendering. The system calibrates a webcam, detects and matches image features between a target and live video, estimates a homography and camera pose, and uses the resulting pose to align a 3D model with the target. To evaluate tracking performance, four feature detectors (SIFT, ORB, SURF and AKAZE) were tested on the same 20 webcam recordings, spanning four viewing angles and five target-to-query area ratios. The results show a clear trade-off between speed and tracking robustness: ORB had the lowest median detection time at approximately 2 ms per frame, while SIFT was slower at approximately 17 ms but provided the most consistent pose estimates, with strong performance up to a 40-degree viewing angle. No detector reliably estimated pose at 60 degrees.
 \end{abstract}
 
 \tableofcontents
@@ -172,10 +172,10 @@ Throught the development of the project, multiple applications were designed on 
 In this section I will go over the main components to the tracking pipeline, all the way from calibration to pose estimation.
 
 \subsection{Camera Calibration} \label{sec:calibration}
-The first part of our tracking pipeline is camera calibration \cite{Bradski2000_OpenCV,ZollmannLanglotz2026_VC}. What we compute though it is the intrinsic parameters K of whatever camera we choose to calibrate. In the context of this project, this is very important firstly to correctly establish the relationship between our detected features in 2D image space and their positions in 3D space and secondly to apply these intrinsic parameters to our digital camera, thus mimicking the lens through which our camera sees the world into our final render, enabling our 3D objects to blend in correcly.
+The first part of our tracking pipeline is camera calibration \cite{Bradski2000_OpenCV,ZollmannLanglotz2026_VC}. Through it, we compute the intrinsic parameters $K$ of whatever camera we choose to calibrate. In the context of this project, this is very important firstly to correctly establish the relationship between our detected features in 2D image space and their positions in 3D space and secondly to apply these intrinsic parameters to our digital camera, thus mimicking the lens through which our camera sees the world into our final render, enabling our 3D objects to blend in correcly.
 
 First we have to collect some images taken from our computer webcam of a checkerboard pattern taken from various different angles and distances (the images used for calibration are included in Appendix~\ref{app:image-samples}, in Figure~\ref{fig:calibration-views}).
-This is necessary since for calibration to be possible, we need to collect multiple mapping of 3D world coordinate points to 2D points on the image plane and a checker board has a lot of high contrast and regular geometry, making corner detection easy and 3D measurements locally known.
+This is necessary since for calibration to be possible, we need to collect multiple mappings of 3D world coordinates to 2D points on the image plane and a checker board has a lot of high contrast and regular geometry, making corner detection easy and 3D measurements locally known.
 
 In our project we save all of these photos into a directory that we can load and pass along side the chekerboard pattern dimensions into our Camera object upon running a calibration sequence like so:
 
@@ -192,7 +192,7 @@ In our project we save all of these photos into a directory that we can load and
 );
 \end{lstlisting}
 
-Now to retrieve the intrinsic matrix from these images and pattern size we need to string together some OpenCV functions, in my implementation I have created some methods that combine them into more digestable pieces of code with some debugging functionality in the mix, but we essentially do the following.
+Now to retrieve the intrinsic matrix from these images and pattern size we need to string together some OpenCV functions. In my implementation I have created some methods that combine them into more digestable pieces of code with some debugging functionality in the mix, but we essentially do the following.
 
 For every checkerboard picture we will:
 Convert the images to gray scale and call OpenCV's \texttt{findChessboardCorners} and \texttt{cornerSubPix}:
@@ -576,10 +576,10 @@ void main()
 \end{lstlisting}
 
 \subsection{Camera Background} \label{sec:back}
-The background has some requirements that make it very different than any other model or geometry we might want to render in our scene. It always needs to occupy the whole image plane and apper behind every other object. I also wanted to simply set my background texture in the renderer and not worry about it.
+The background has some requirements that make it very different than any other model or geometry we might want to render in our scene. It always needs to occupy the whole image plane and appear behind every other object. I also wanted to simply set my background texture in the renderer and not worry about it.
 
 I created a Background class that contains a texture identifier. This class uses its own vertex and fragment shaders:
-The vertex shader takes in the 4 corner UV coordinates and translates them to screen space coordinates ([0,1] -> [-1,1]) with 0 depth. This will result in creating a quad that always fills our entire image plane. In the fragment shader we receive a texture as a sampler2D uniform, which we sample from our fragment coordinates:
+The vertex shader takes in the 4 corner UV coordinates and translates them to screen space coordinates ([0,1] -> [-1,1]) with 0 depth. This will result in creating a quad that always fills our entire image plane. In the fragment shader we receive a texture as a \texttt{sampler2D} uniform, which we sample from our fragment coordinates:
 
 \begin{lstlisting}[style=cppstyle,
                    caption={Vertex shader.}]
@@ -611,7 +611,7 @@ The vertex shader takes in the 4 corner UV coordinates and translates them to sc
 
 \end{lstlisting}
 
-Now we can set the modify the and set the background texture every frame in our renderer (In our application we get the webcame frame and write that image to the background texture). Inside the render loop we make sure render our background first and deactivate the \texttt{GL\_DEPTH} flag in OpenGL while doing so, to ensure the backgroud appears before any model:
+Now we can modify and set the background texture every frame in our renderer (In our application we get the webcame frame and write that image to the background texture). Inside the render loop we make sure render our background first and deactivate the \texttt{GL\_DEPTH} flag in OpenGL while doing so, to ensure the backgroud appears before any model:
 
 \begin{lstlisting}[style=cppstyle,
                    caption={Rendering Background.}]
