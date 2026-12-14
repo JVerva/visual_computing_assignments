@@ -1,24 +1,84 @@
-# Visual Computing - Assignment 1/2
+# Visual Computing - Assignment 1/2/3
 
-This project contains OpenGL and OpenCV demonstrations developed for the
-Visual Computing course:
+A collection of OpenGL and OpenCV applications developed for the Visual Computing course. These applications demonstrate camera calibration, feature tracking, pose estimation, and real-time computer vision processing with 3D rendering.
 
-- `calibration`: calibrates the camera from the bundled chessboard images and
-  displays the calibration poses one at a time.
-- `feature_tracking`: tracks the bundled target image in the webcam feed and
-  estimates its pose to render a cube.
-- `triangle_render`: the 1st assignment renderer, which displays a
-  triangle over the webcam feed.
+## Applications
+
+### `calibration`
+
+Performs camera calibration using a set of chessboard calibration images. This application:
+- Loads calibration images from `assets/images/calibration/`
+- Detects chessboard patterns and camera poses
+- Displays each calibration scenario sequentially
+- Outputs calibration parameters for use in other applications
+
+**Keybindings:**
+| Key | Action |
+| --- | --- |
+| `C` | Start camera calibration process |
+| `Enter` (console) | Advance to the next calibration scenario |
+| `Esc` | Exit application |
+
+### `feature_tracking`
+
+Tracks a target image in real-time webcam feed using multiple feature detection algorithms and estimates its 3D pose for augmented reality rendering. This application demonstrates:
+- Multiple feature detection and matching algorithms (SIFT, ORB, SURF, AKAZE)
+- Real-time pose estimation from matched features
+- 3D model rendering at estimated pose (pistol model overlay)
+- Two visualization modes: feature matching and pose visualization
+- Dynamic camera view based on detected target pose
+
+**Features:**
+- Automatically loads calibration data from `assets/images/calibration/`
+- Uses target image from `assets/images/feature_matching/fid_id_0.png`
+- Renders 3D pistol model at the estimated pose in real-time
+- Switchable between multiple feature detection algorithms
+- Side-by-side visualization of matching results and pose estimation
+
+**Keybindings:**
+| Key | Action |
+| --- | --- |
+| `M` | Switch to feature-matching view |
+| `N` | Switch to pose-estimation/3D rendering view |
+| `0` | Use SIFT feature detector |
+| `1` | Use ORB feature detector |
+| `2` | Use SURF feature detector |
+| `3` | Use AKAZE feature detector |
+| `Esc` | Exit application |
+
+### `triangle_render`
+
+A simple assignment demonstrating real-time webcam feed processing with image filters and camera controls. This application:
+- Displays live webcam feed with optional image filters
+- Implements camera movement in 3D space
+- Applies various computer vision filters to the video stream
+- Demonstrates shader-based image processing
+
+**Keybindings:**
+| Key | Action |
+| --- | --- |
+| `W` | Move camera forward |
+| `S` | Move camera backward |
+| `A` | Move camera left |
+| `D` | Move camera right |
+| `0` | Disable image filter (original) |
+| `1` | Apply grayscale filter |
+| `2` | Apply blur filter |
+| `3` | Apply Sobel edge detection |
+| `4` | Apply sharpen filter |
+| `Esc` | Exit application |
 
 ## Dependencies
 
-The project uses CMake to find the system-installed OpenCV, GLFW, and GLM
-packages. GLAD is downloaded and built automatically by CMake through
-`FetchContent`.
+This project uses CMake to discover and link system-installed OpenCV, GLFW, GLM, and OpenGL libraries. GLAD (OpenGL loader) is automatically downloaded and built by CMake.
 
-### Linux
+**System Requirements:**
+- CMake 3.16 or newer
+- C++20-compatible compiler (GCC 10+, Clang 11+, or MSVC 2019+)
+- OpenGL 3.3 compatible graphics driver
+- Webcam or video device (for runtime execution)
 
-Install the required tools and development packages:
+### Linux (Debian/Ubuntu)
 
 ```bash
 sudo apt update
@@ -27,93 +87,74 @@ sudo apt install build-essential cmake git libglfw3-dev libglm-dev libopencv-dev
 
 ### Arch Linux
 
-Install the required tools and development packages:
-
 ```bash
 sudo pacman -S --needed base-devel cmake git glfw-x11 glm opencv
 ```
 
-You also need CMake 3.16 or newer, a C++20-compatible compiler, an OpenGL 3.3
-compatible graphics driver, and a webcam.
+### macOS
 
-The first CMake configuration requires internet access to download GLAD.
+```bash
+brew install cmake glfw3 glm opencv
+```
 
-## Build
+**Build Dependencies:**
+- **OpenCV**: Computer vision library (calibration, feature detection, pose estimation)
+- **GLFW3**: Window management and input handling
+- **GLM**: Mathematics library for graphics transformations
+- **GLAD**: OpenGL extension loader (auto-downloaded via CMake FetchContent)
+- **OpenGL**: Graphics API (3.3+)
 
-Clone the repository and configure the project from its root directory:
+## Build Instructions
+
+### Setup
+
+Clone the repository and navigate to the project root:
 
 ```bash
 git clone https://github.com/JVerva/visual_computing_assignment_1.git
 cd visual_computing_assignment_1
+```
+
+### Configure and Build
+
+Configure the project with CMake (requires internet access on first run to download GLAD):
+
+```bash
 cmake -S . -B build
 cmake --build build --parallel
 ```
 
-The executables are created in `build/`:
+### Build Artifacts
 
-```text
-build/calibration
-build/feature_tracking
-build/triangle_render
+The compiled executables are created in the `build/` directory:
+
+```
+build/calibration        # Camera calibration utility
+build/feature_tracking   # Real-time feature tracking with pose estimation
+build/triangle_render    # Webcam filter and camera control demo
+build/engine            # Main 3D engine application
 ```
 
-## Run
+## Project Structure
 
-Run any executable with:
+**Assets Directory** (`assets/`)
+- `images/calibration/`: Chessboard images used for camera calibration
+- `images/feature_matching/`: Target image for feature tracking demonstrations
+- `images/debug/`: Debug visualizations and intermediate results
+- `videos/`: Sample video sequences for testing
+- `models/`: 3D models in OBJ format
+  - `motion-tracker-alien-isolation/`: 3D model files
+  - `pistol/`: 3D pistol model
 
-```bash
-./build/calibration
-./build/feature_tracking
-./build/triangle_render
-```
+**Source Code** (`src/`)
+- `calibration.cpp`: Camera calibration application
+- `feature_tracking.cpp`: Feature detection and pose estimation
+- `triangle_render.cpp`: Webcam filter and camera control demo
+- `main.cpp`: Engine application entry point
+- Shader files in `frag/` and `vert/` directories
 
-The repository path is embedded at configure time, so shaders and bundled
-images are found even when the executables are launched from another
-directory.
-
-Model loading uses one format: pass the exact `.obj` file path to `Model`.
-Texture paths in the OBJ's MTL file are resolved relative to the OBJ file.
-
- Sorry for putting
-definitions in header files, I don't love having to change 100 files; this will be corrected in the
-future.
-
-## Controls
-
-### `calibration`
-
-| Key/input | Action |
-| --- | --- |
-| `C` | Run camera calibration |
-| `Enter` in the terminal/console | Advance to the next calibration scenario |
-| `Esc` | Exit |
-
-Calibration pauses after each scenario and waits for an Enter key press on the
-console where the executable was launched.
-
-### `feature_tracking`
-
-| Key | Action |
-| --- | --- |
-| `0` | Feature-matching view |
-| `1` | Pose-estimation view |
-| `Esc` | Exit |
-
-The camera is calibrated automatically at startup using the images in
-`assets/images/calibration`, and the target image is
-`assets/images/feature_matching/target.png`.
-
-### `triangle_render`
-
-| Key | Action |
-| --- | --- |
-| `W` | Move the camera forward |
-| `S` | Move the camera backward |
-| `A` | Move the camera left |
-| `D` | Move the camera right |
-| `0` | Disable the image filter |
-| `1` | Apply grayscale |
-| `2` | Apply blur |
-| `3` | Apply Sobel |
-| `4` | Apply sharpen |
-| `Esc` | Exit |
+**Headers** (`include/`)
+- Core libraries: `camera.hpp`, `renderer.hpp`, `shader.hpp`
+- Computer vision: `computer_vision.hpp`, `feature_tracker.hpp`
+- Utilities: `utils.hpp`, `window.hpp`, `texture_manager.hpp`
+- Asset loading: `OBJ_Loader.h`
